@@ -27,7 +27,10 @@ adb shell input keyevent KEYCODE_BACK; sleep 1
 for k in 0 1 2 3 9; do start --es open convert --ei kind $k; sleep 2; shot convert-$k; done
 # Dragging the slide rule
 start --es open convert --ei kind 2
-adb shell input swipe 800 1100 300 1100 600; sleep 1; shot convert-dragged
+# Across the middle of the rule, wherever it was laid out, from right to left
+box=$(adb shell run-as $PKG cat files/layout.json | python3 -c "import sys,json;l,t,r,b=json.load(sys.stdin)['parts']['rule'];print(int(l+(r-l)*0.8),int(r-(r-l)*0.8),(t+b)//2)")
+set -- $box
+adb shell input swipe $1 $3 $2 $3 700; sleep 2; shot convert-dragged
 tap_text "Inches"; sleep 2; shot convert-units
 adb shell input keyevent KEYCODE_BACK; sleep 1
 

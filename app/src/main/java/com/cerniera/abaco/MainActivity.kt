@@ -171,7 +171,7 @@ class MainActivity : Activity() {
         tape = t
         val keys = Keypad(this, if (main) SCI_ROWS else BASIC_ROWS) { press(it) }.apply {
             label = { id -> keyLabel(id) }
-            aspect = if (main) 0.78f else 0.82f
+            aspect = if (main) 1.0f else 0.82f
         }
         pad = keys
         val readout = readout()
@@ -187,13 +187,13 @@ class MainActivity : Activity() {
                 // On the turned cover the sum sits under the tape; on the main screen, over the keys
                 if (!main) addView(readout, LinearLayout.LayoutParams(-1, -2))
             }
-            addView(left, LinearLayout.LayoutParams(0, -1, if (main) 0.9f else 1f).apply { marginEnd = px(12) })
+            addView(left, LinearLayout.LayoutParams(0, -1, if (main) 0.75f else 1f).apply { marginEnd = px(12) })
             val right = column().apply {
                 gravity = Gravity.BOTTOM
                 if (main) addView(readout, LinearLayout.LayoutParams(-1, -2))
                 addView(keys, LinearLayout.LayoutParams(-1, -2))
             }
-            addView(right, LinearLayout.LayoutParams(0, -1, if (main) 1.25f else 1f))
+            addView(right, LinearLayout.LayoutParams(0, -1, if (main) 1.4f else 1f))
         }
     }
 
@@ -536,7 +536,7 @@ class MainActivity : Activity() {
             addView(n, LinearLayout.LayoutParams(px(48), -2))
             addView(step("+", 1, "One more"), LinearLayout.LayoutParams(px(44), px(44)))
         })
-        tipOut = column().apply { setPadding(0, px(12), 0, 0) }
+        tipOut = column().apply { setPadding(0, px(10), 0, 0) }
         addView(tipOut)
     }
 
@@ -545,14 +545,21 @@ class MainActivity : Activity() {
         val out = tipOut ?: return
         out.removeAllViews()
         val r = Tip.of(inputValue(), BigDecimal(tipPercent), people)
-        fun line(label: String, v: BigDecimal, strong: Boolean = false) = row().apply {
-            gravity = Gravity.CENTER_VERTICAL; setPadding(0, px(5), 0, px(5))
-            addView(text(label, 15f, Kit.MUTED), LinearLayout.LayoutParams(0, -2, 1f))
-            addView(text(Fmt.money(v), if (strong) 30f else 20f, Kit.INK, if (strong) 450 else 400))
+        // One row of three figures, so the answers stay in view above the keys on the cover
+        fun cell(label: String, v: BigDecimal, strong: Boolean) = column().apply {
+            gravity = Gravity.END
+            addView(text(label, 13f, Kit.MUTED).apply { gravity = Gravity.END })
+            addView(text(Fmt.money(v), if (strong) 28f else 22f, if (strong) Kit.INK else Kit.INK, if (strong) 450 else 400).apply {
+                gravity = Gravity.END; isSingleLine = true
+                setAutoSizeTextTypeUniformWithConfiguration(14, if (strong) 28 else 22, 1, TypedValue.COMPLEX_UNIT_SP)
+            }, LinearLayout.LayoutParams(-1, px(if (strong) 38 else 32)))
+            contentDescription = "$label ${Fmt.money(v)}"
         }
-        out.addView(line("Tip", r.tip))
-        out.addView(line("Total", r.total))
-        if (people > 1) out.addView(line("Each", r.each, strong = true))
+        out.addView(row().apply {
+            addView(cell("Tip", r.tip, false), LinearLayout.LayoutParams(0, -2, 1f))
+            addView(cell("Total", r.total, people == 1), LinearLayout.LayoutParams(0, -2, 1.2f).apply { marginStart = px(8) })
+            if (people > 1) addView(cell("Each", r.each, true), LinearLayout.LayoutParams(0, -2, 1.2f).apply { marginStart = px(8) })
+        })
     }
 
     // ---- Settings ---------------------------------------------------------------------------------
@@ -615,12 +622,15 @@ class MainActivity : Activity() {
         root.viewTreeObserver.addOnGlobalLayoutListener {
             if (root.height <= 0) return@addOnGlobalLayoutListener
             fun box(v: View?): String? = v?.takeIf { it.height > 0 && it.isShown }?.let { val p = IntArray(2); it.getLocationInWindow(p); "[${p[0]}, ${p[1]}, ${p[0] + it.width}, ${p[1] + it.height}]" }
-            val parts = if (mode == Mode.CALC) mapOf("sum" to sum, "answer" to answer, "keys" to pad, "tape" to tape)
-                else mapOf("from" to fromValue, "to" to toValue, "rule" to rule, "keys" to pad)
+            val parts = when {
+                mode == Mode.CALC -> mapOf("sum" to sum, "answer" to answer, "keys" to pad, "tape" to tape)
+                kind == 9 -> mapOf("from" to fromValue, "tip" to tipOut, "keys" to pad)
+                else -> mapOf("from" to fromValue, "to" to toValue, "rule" to rule, "keys" to pad)
+            }
             val inset = root.rootWindowInsets?.getInsets(WindowInsets.Type.systemBars())
             val o = IntArray(2).also { root.getLocationInWindow(it) }
             val boxes = parts.mapNotNull { (k, v) -> box(v)?.let { "\"$k\": $it" } }.joinToString(", ")
-            val json = "{\"mode\": \"${mode.name.lowercase()}\", \"density\": ${resources.displayMetrics.density}, \"wide\": $wide, \"main\": $main, \"rotation\": ${display?.rotation ?: 0}, " +
+            val json = "{\"mode\": \"${if (mode == Mode.CALC) "calc" else if (kind == 9) "tip" else "convert"}\", \"density\": ${resources.displayMetrics.density}, \"wide\": $wide, \"main\": $main, \"rotation\": ${display?.rotation ?: 0}, " +
                 "\"origin\": [${o[0]}, ${o[1]}], \"view\": [${root.width}, ${root.height}], " +
                 "\"insets\": [${inset?.left ?: 0}, ${inset?.top ?: 0}, ${inset?.right ?: 0}, ${inset?.bottom ?: 0}], " +
                 "\"keyRow\": ${pad?.let { it.height / (if (mode == Mode.CALC) (if (main) SCI_ROWS else BASIC_ROWS).size else CONVERT_ROWS.size) } ?: 0}, \"parts\": {$boxes}}"

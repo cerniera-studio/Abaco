@@ -168,7 +168,7 @@ class Keypad(ctx: Context, private val rows: List<List<String>>, private val pre
         if (id == "⌫") { drawBack(c, cx, cy, rad * 0.5f, ink); return }
         val s = label(id)
         val big = look == Look.DIGIT || look == Look.OP || look == Look.EQUALS
-        text.textSize = rad * when { big -> 0.78f; s.length >= 4 -> 0.42f; s.length == 3 -> 0.5f; else -> 0.62f }
+        text.textSize = rad * when { big -> 0.78f; s.length >= 4 -> 0.46f; s.length == 3 -> 0.56f; else -> 0.66f }
         text.typeface = Kit.sans(context, if (big) 400 else 450)
         text.color = if (look == Look.FN) withAlpha(ink, 1f - 0.45f * hush) else ink
         c.drawText(s, cx, cy - (text.ascent() + text.descent()) / 2f, text)
