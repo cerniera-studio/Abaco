@@ -513,15 +513,24 @@ class MainActivity : Activity() {
     private val tipChoices = listOf("10", "12.5", "15", "18", "20")
 
     private fun tipPanel(): View = column().apply {
-        addView(eyebrow("Subtotal"))
-        fromValue = text("", 40f, Kit.INK, 350).apply { gravity = Gravity.END; isSingleLine = true; setAutoSizeTextTypeUniformWithConfiguration(20, 40, 1, TypedValue.COMPLEX_UNIT_SP) }
-        addView(fromValue, LinearLayout.LayoutParams(-1, px(54)))
-        addView(eyebrow("Tip"), LinearLayout.LayoutParams(-2, -2).apply { topMargin = px(8) })
+        // The turned cover is short: the headings go and the answers move up under the subtotal,
+        // so everything is in view at rest
+        val short = wide && !main
+        if (!short) addView(eyebrow("Subtotal"))
+        fromValue = text("", 40f, Kit.INK, 350).apply {
+            gravity = Gravity.END; isSingleLine = true; contentDescription = "Subtotal"
+            setAutoSizeTextTypeUniformWithConfiguration(20, if (short) 34 else 40, 1, TypedValue.COMPLEX_UNIT_SP)
+        }
+        addView(fromValue, LinearLayout.LayoutParams(-1, px(if (short) 44 else 54)))
+        val answers = column().apply { setPadding(0, px(if (short) 2 else 10), 0, 0) }
+        tipOut = answers
+        if (short) addView(answers)
+        if (!short) addView(eyebrow("Tip"), LinearLayout.LayoutParams(-2, -2).apply { topMargin = px(8) })
         addView(Chips(this@MainActivity, tipChoices.map { "$it%" }, tipChoices.indexOf(tipPercent).coerceAtLeast(0)) { i -> tipPercent = tipChoices[i]; refreshTip() },
-            LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(6) })
+            LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(if (short) 8 else 6) })
         addView(row().apply {
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, px(10), 0, 0)
+            setPadding(0, px(if (short) 6 else 10), 0, 0)
             addView(eyebrow("Split between"), LinearLayout.LayoutParams(0, -2, 1f))
             val n = text("$people", 20f, Kit.INK, 450).apply { gravity = Gravity.CENTER; contentDescription = "$people people" }
             fun step(s: String, d: Int, say: String) = text(s, 22f, Kit.CHAMPAGNE, 500).apply {
@@ -536,8 +545,7 @@ class MainActivity : Activity() {
             addView(n, LinearLayout.LayoutParams(px(48), -2))
             addView(step("+", 1, "One more"), LinearLayout.LayoutParams(px(44), px(44)))
         })
-        tipOut = column().apply { setPadding(0, px(10), 0, 0) }
-        addView(tipOut)
+        if (!short) addView(answers)
     }
 
     private fun refreshTip() {

@@ -13,6 +13,8 @@ adb shell settings put system accelerometer_rotation 0
 shape() { adb shell wm density "$2"; adb shell wm size "$1"; adb shell settings put system user_rotation "$3"; sleep 3; }
 
 check() {
+  # Let a turn or fold finish laying out, then read the layout as it stands
+  sleep 2
   for try in 1 2 3 4 5 6; do
     json=$(adb shell run-as $PKG cat files/layout.json 2>/dev/null)
     [ -n "$json" ] && break; sleep 1
