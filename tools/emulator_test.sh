@@ -18,9 +18,11 @@ start --es type "1/0="
 shot calc-problem
 start --es type "48/3+"
 shot calc-typing
+# Memory: the typed sum's answer into memory, then recalled into a new sum
+tap_text "M+"; sleep 1; start --es type "2x"; tap_text "MR"; sleep 1; shot calc-memory
 
 # The settings sheet
-tap_text "⋯"; sleep 2; shot settings
+tap_text "Settings"; sleep 2; shot settings
 adb shell input keyevent KEYCODE_BACK; sleep 1
 
 # The converter: Currency, Area, Length, Temperature, Tip

@@ -59,6 +59,11 @@ class MainActivity : Activity() {
     private var table: Rates.Table? = null
 
     private var mode = Mode.CALC
+    /** False between = and the next key: the answer is on screen, not yet in the history. */
+    private var printed = true
+    private var memory: BigDecimal? = null
+    private var memLabel: TextView? = null
+    private var memKeys: Keypad? = null
     private var inverse = false
     private var problem: String? = null
 
@@ -99,6 +104,7 @@ class MainActivity : Activity() {
         mode = if (prefs.getString("mode", "calc") == "convert") Mode.CONVERT else Mode.CALC
         kind = prefs.getInt("kind", 1).coerceIn(0, 9)
         cin = prefs.getString("cin", "1") ?: "1"
+        memory = prefs.getString("mem", null)?.let { runCatching { BigDecimal(it) }.getOrNull() }
         tipPercent = prefs.getString("tip", "15") ?: "15"
         table = rates.table()
         host = FrameLayout(this).apply { setBackgroundColor(Kit.GROUND) }
@@ -132,7 +138,8 @@ class MainActivity : Activity() {
         super.onPause()
         prefs.edit().putString("expr", entry.expr).putString("mode", if (mode == Mode.CALC) "calc" else "convert")
             .putInt("kind", kind).putString("cin", cin).putString("tip", tipPercent)
-            .putBoolean("rad", entry.angle == Calc.Angle.RAD).apply()
+            .putBoolean("rad", entry.angle == Calc.Angle.RAD)
+            .putString("mem", memory?.toPlainString()).apply()
     }
 
     override fun onConfigurationChanged(c: Configuration) {
@@ -152,7 +159,7 @@ class MainActivity : Activity() {
 
     private fun render() {
         host.removeAllViews()
-        sum = null; answer = null; tape = null; pad = null; fromValue = null; toValue = null; rule = null; tipOut = null
+        sum = null; answer = null; tape = null; pad = null; memLabel = null; memKeys = null; fromValue = null; toValue = null; rule = null; tipOut = null
         val content = if (mode == Mode.CALC) calcLayout() else convertLayout()
         content.setOnApplyWindowInsetsListener { v, i ->
             val b = i.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
@@ -169,54 +176,82 @@ class MainActivity : Activity() {
     private fun row() = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
 
     private fun calcLayout(): View {
-        val t = TapeView(this, use = { l -> entry.use(l.result); problem = null; refreshSum() }, torn = { lines.clear(); store.save(lines) }, share = { shareTape() })
-        t.show(lines)
+        val t = TapeView(this, use = { l -> commit(); entry.use(l.result); problem = null; refreshSum() }, torn = { lines.clear(); printed = true; store.save(lines) }, share = { shareTape() })
+        // The sum just answered is on screen; it joins the history when the next one starts
+        t.show(if (printed) lines else lines.dropLast(1))
         tape = t
         val keys = Keypad(this, if (main) SCI_ROWS else BASIC_ROWS) { press(it) }.apply {
             label = { id -> keyLabel(id) }
-            aspect = if (main) 1.0f else 0.82f
+            aspect = 0.82f
         }
         pad = keys
+        val mem = memoryRow()
         val readout = readout()
-        return if (!wide) column().apply {
-            addView(bar(), LinearLayout.LayoutParams(-1, px(48)))
-            addView(t, LinearLayout.LayoutParams(-1, 0, 1f))
-            addView(readout, LinearLayout.LayoutParams(-1, -2))
-            addView(keys, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(6) })
-        } else row().apply {
-            val left = column().apply {
+        return when {
+            // Cover, upright: one column, the keys at the foot
+            !wide -> column().apply {
                 addView(bar(), LinearLayout.LayoutParams(-1, px(48)))
                 addView(t, LinearLayout.LayoutParams(-1, 0, 1f))
-                // On the turned cover the sum sits under the tape; on the main screen, over the keys
-                if (!main) addView(readout, LinearLayout.LayoutParams(-1, -2))
-            }
-            addView(left, LinearLayout.LayoutParams(0, -1, if (main) 0.75f else 1f).apply { marginEnd = px(12) })
-            val right = column().apply {
-                gravity = Gravity.BOTTOM
-                if (main) addView(readout, LinearLayout.LayoutParams(-1, -2))
+                addView(readout, LinearLayout.LayoutParams(-1, -2))
+                addView(mem, LinearLayout.LayoutParams(-1, px(48)))
                 addView(keys, LinearLayout.LayoutParams(-1, -2))
             }
-            addView(right, LinearLayout.LayoutParams(0, -1, if (main) 1.4f else 1f))
+            // Cover, turned: history and the sum left, the keys right
+            !main -> row().apply {
+                addView(column().apply {
+                    addView(bar(), LinearLayout.LayoutParams(-1, px(48)))
+                    addView(t, LinearLayout.LayoutParams(-1, 0, 1f))
+                    addView(readout, LinearLayout.LayoutParams(-1, -2))
+                }, LinearLayout.LayoutParams(0, -1, 1f).apply { marginEnd = px(12) })
+                addView(column().apply {
+                    gravity = Gravity.BOTTOM
+                    addView(mem, LinearLayout.LayoutParams(-1, px(48)))
+                    addView(keys, LinearLayout.LayoutParams(-1, -2))
+                }, LinearLayout.LayoutParams(0, -1, 1f))
+            }
+            // Main screen, either way round: the head across the top; history in a narrow column
+            // on the left; the sum and the scientific keys filling everything else, top to bottom
+            else -> column().apply {
+                addView(bar(), LinearLayout.LayoutParams(-1, px(52)))
+                addView(row().apply {
+                    addView(t, LinearLayout.LayoutParams(0, -1, 0.42f).apply { marginEnd = px(16) })
+                    addView(column().apply {
+                        addView(readout, LinearLayout.LayoutParams(-1, -2))
+                        addView(mem, LinearLayout.LayoutParams(-1, px(48)).apply { topMargin = px(4) })
+                        addView(keys, LinearLayout.LayoutParams(-1, 0, 1f))
+                    }, LinearLayout.LayoutParams(0, -1, 1.58f))
+                }, LinearLayout.LayoutParams(-1, 0, 1f))
+            }
         }
+    }
+
+    /** MC MR M+ M−: a slim row over the keys. MR and MC stay faint while memory is empty. */
+    private fun memoryRow(): View = Keypad(this, listOf(listOf("MC", "MR", "M+", "M−"))) { press(it) }.apply {
+        look = { Keypad.Look.FN }
+        dim = { id -> memory == null && (id == "MC" || id == "MR") }
+        memKeys = this
     }
 
     /** The sum as typed (large, shrinking to fit) and, under it, the live answer or what's wrong. */
     private fun readout(): View = column().apply {
         gravity = Gravity.END
         setPadding(px(10), px(6), px(10), px(4))
+        val big = if (main) 72 else if (wide) 40 else 52
+        memLabel = text("", 14f, Kit.CHAMPAGNE, 500).apply { gravity = Gravity.START; isSingleLine = true }
+        addView(memLabel, LinearLayout.LayoutParams(-1, -2))
         val s = text("", 46f, Kit.INK, 350).apply {
             gravity = Gravity.END or Gravity.BOTTOM
             maxLines = 2
-            setAutoSizeTextTypeUniformWithConfiguration(22, if (wide && !main) 40 else 52, 1, TypedValue.COMPLEX_UNIT_SP)
+            setAutoSizeTextTypeUniformWithConfiguration(22, big, 1, TypedValue.COMPLEX_UNIT_SP)
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         }
-        val a = text("", 22f, Kit.MUTED, 400).apply { gravity = Gravity.END; isSingleLine = true }
-        addView(s, LinearLayout.LayoutParams(-1, px(if (wide && !main) 96 else 112)))
+        val a = text("", if (main) 28f else 22f, Kit.MUTED, 400).apply { gravity = Gravity.END; isSingleLine = true }
+        addView(s, LinearLayout.LayoutParams(-1, px(if (main) 160 else if (wide) 96 else 112)))
         addView(a, LinearLayout.LayoutParams(-1, -2))
         sum = s; answer = a
     }
 
-    /** The head: Calculator and Convert, and (main screen) the angle; ⋯ opens the few settings. */
+    /** The head: Calculator and Convert, the angle (main screen), and Settings, named in words. */
     private fun bar(): View = row().apply {
         gravity = Gravity.CENTER_VERTICAL
         setPadding(px(6), 0, 0, 0)
@@ -224,7 +259,7 @@ class MainActivity : Activity() {
             setPadding(px(8), px(10), px(10), px(10))
             isClickable = true
             contentDescription = label + if (mode == m) ", selected" else ""
-            setOnClickListener { if (mode != m) { performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK); mode = m; render() } }
+            setOnClickListener { if (mode != m) { performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK); commit(); mode = m; render() } }
             pressable()
         }
         addView(tab("Calculator", Mode.CALC))
@@ -239,10 +274,13 @@ class MainActivity : Activity() {
                 performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK); render()
             }
         })
-        addView(text("⋯", 22f, Kit.MUTED, 500).apply {
-            setPadding(px(14), px(4), px(10), px(8)); contentDescription = "More"; isClickable = true
-            setOnClickListener { settings() }
-        })
+        addView(text("Settings", 14f, Kit.CHAMPAGNE, 500).apply {
+            setPadding(px(14), px(7), px(14), px(7))
+            background = rounded(0, px(18).toFloat(), Kit.HAIRLINE, px(1))
+            isClickable = true
+            setOnClickListener { performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK); settings() }
+            pressable()
+        }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = px(6); marginEnd = px(4) })
     }
 
     // ---- Calculator -----------------------------------------------------------------------------
@@ -256,6 +294,7 @@ class MainActivity : Activity() {
     private fun press(id: String, quiet: Boolean = false) {
         if (!quiet) pace()
         if (mode == Mode.CONVERT) { convertKey(id); return }
+        if (id.startsWith("M")) { memoryKey(id); return }
         problem = null
         val was = entry.expr
         try {
@@ -268,10 +307,14 @@ class MainActivity : Activity() {
                 "⌫" -> entry.back()
                 "C" -> entry.clear()
                 "±" -> entry.sign()
-                "=" -> entry.solve()?.let { d ->
-                    val l = Line(d.expr, d.result, System.currentTimeMillis())
-                    lines += l; store.save(lines); tape?.print(l)
-                    settle()
+                "=" -> {
+                    commit()
+                    entry.solve()?.let { d ->
+                        // Kept straight away, shown in the history once the next sum starts
+                        lines += Line(d.expr, d.result, System.currentTimeMillis())
+                        store.save(lines); printed = false
+                        settle()
+                    }
                 }
                 "sin", "cos", "tan" -> entry.insert((if (inverse) "a$id" else id) + "(")
                 "ln", "log" -> entry.insert("$id(")
@@ -289,10 +332,39 @@ class MainActivity : Activity() {
             problem = p.message
         }
         if (id == "=" && problem != null) pad?.performHapticFeedback(HapticFeedbackConstants.REJECT)
+        if (!entry.answered) commit()
         if (was != entry.expr || problem != null || id == "=") refreshSum()
     }
 
+    /** Moves the last answer into the history, once the screen has moved on from it. */
+    private fun commit() {
+        if (printed) return
+        printed = true
+        lines.lastOrNull()?.let { tape?.print(it) }
+    }
+
+    /** What M+ and M− take: the answer on screen, or the live answer of the sum being typed. */
+    private fun shown(): BigDecimal? = when {
+        entry.expr.isEmpty() -> null
+        entry.answered -> runCatching { Calc.eval(entry.expr, entry.angle) }.getOrNull()
+        else -> entry.preview ?: runCatching { Calc.eval(entry.expr, entry.angle) }.getOrNull()
+    }
+
+    private fun memoryKey(id: String) {
+        when (id) {
+            "MC" -> memory = null
+            "MR" -> memory?.let { commit(); entry.use(it); problem = null }
+            "M+", "M−" -> shown()?.let { v ->
+                val m = (memory ?: BigDecimal.ZERO).let { if (id == "M+") it.add(v, Calc.MC) else it.subtract(v, Calc.MC) }
+                memory = m
+            }
+        }
+        memKeys?.invalidate()
+        refreshSum()
+    }
+
     private fun refreshSum() {
+        memLabel?.let { it.text = memory?.let { m -> "M  " + Fmt.show(m) } ?: ""; it.contentDescription = memory?.let { m -> "Memory holds ${Fmt.show(m)}" } }
         val s = sum ?: return
         s.text = Fmt.groupExpr(entry.expr).ifEmpty { "0" }
         s.setTextColor(if (entry.expr.isEmpty()) Kit.MUTED else Kit.INK)
@@ -337,7 +409,7 @@ class MainActivity : Activity() {
     private fun shareTape() {
         if (lines.isEmpty()) return
         val body = lines.joinToString("\n") { "${Fmt.groupExpr(it.expr)} = ${Fmt.show(it.result)}" }
-        startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, body), "Share the tape"))
+        startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, body), "Share the history"))
     }
 
     // ---- Converter ------------------------------------------------------------------------------
@@ -376,8 +448,11 @@ class MainActivity : Activity() {
                 addView(bar(), LinearLayout.LayoutParams(-1, px(48)))
                 addView(scroller, LinearLayout.LayoutParams(-1, 0, 1f))
             }, LinearLayout.LayoutParams(0, -1, 1f).apply { marginEnd = px(12) })
-            addView(column().apply { gravity = Gravity.BOTTOM; addView(keys, LinearLayout.LayoutParams(-1, -2)) },
-                LinearLayout.LayoutParams(0, -1, if (main) 0.85f else 0.9f))
+            addView(column().apply {
+                gravity = Gravity.BOTTOM
+                // On the main screen the keys take the pane's full height; on the turned cover they fit it
+                addView(keys, LinearLayout.LayoutParams(-1, if (main) 0 else -2, if (main) 1f else 0f).apply { if (main) topMargin = px(52) })
+            }, LinearLayout.LayoutParams(0, -1, if (main) 1f else 0.9f))
         }
     }
 
@@ -463,6 +538,7 @@ class MainActivity : Activity() {
             "±" -> cin = if (cin.startsWith("−")) cin.drop(1) else "−$cin"
             "⇅" -> swap()
             "use" -> {
+                commit()
                 val r = if (kind == 9) inputValue().let { Tip.of(it, BigDecimal(tipPercent), people).each } else converted(inputValue())
                 r?.let { entry.use(it.stripTrailingZeros()); mode = Mode.CALC; render() }
                 return
@@ -580,7 +656,8 @@ class MainActivity : Activity() {
             val b = sheet.body
             b.addView(eyebrow("How it works"))
             b.addView(text("Sums are worked in exact decimals, so 0.1 + 0.2 is 0.3. Percent works as on Samsung's calculator: 50 + 10% is 55. " +
-                "Each answer prints on the tape: tap a line to use it, hold to copy it, drag it sideways to tear the tape off. " +
+                "Finished sums move into History when you start the next one: tap a line to use its answer, hold to copy it, drag sideways to clear it. " +
+                "MC MR M+ M− keep a number in memory; M+ and M− take the answer on screen. " +
                 "Scientific keys appear on the main screen. In Convert, drag the slide rule or type; Use sends the answer to the calculator.",
                 14f, Kit.MUTED).apply { setLineSpacing(0f, 1.25f); setPadding(0, px(6), 0, px(16)) })
             b.addView(eyebrow("Angles"))
@@ -597,9 +674,9 @@ class MainActivity : Activity() {
                 rates.refresh { nt, err -> runOnUiThread { if (nt != null) { table = nt; note.text = "Updated" } else note.text = err ?: "Try again" } }
             }
             b.addView(Card(this).apply { row(r) }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(8); bottomMargin = px(16) })
-            b.addView(eyebrow("Tape"))
+            b.addView(eyebrow("History"))
             b.addView(Card(this).apply {
-                row(Row(this@MainActivity, "Tear off the tape", "${lines.size} line${if (lines.size == 1) "" else "s"}") {
+                row(Row(this@MainActivity, "Clear the history", "${lines.size} line${if (lines.size == 1) "" else "s"}") {
                     lines.clear(); store.save(lines); tape?.show(lines); sheet.dismiss()
                 })
             }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(8) })
@@ -634,7 +711,7 @@ class MainActivity : Activity() {
             if (root.height <= 0) return@addOnGlobalLayoutListener
             fun box(v: View?): String? = v?.takeIf { it.height > 0 && it.isShown }?.let { val p = IntArray(2); it.getLocationInWindow(p); "[${p[0]}, ${p[1]}, ${p[0] + it.width}, ${p[1] + it.height}]" }
             val parts = when {
-                mode == Mode.CALC -> mapOf("sum" to sum, "answer" to answer, "keys" to pad, "tape" to tape)
+                mode == Mode.CALC -> mapOf("sum" to sum, "answer" to answer, "keys" to pad, "memory" to memKeys, "tape" to tape)
                 kind == 9 -> mapOf("from" to fromValue, "tip" to tipOut, "keys" to pad)
                 else -> mapOf("from" to fromValue, "to" to toValue, "rule" to rule, "keys" to pad)
             }

@@ -45,6 +45,9 @@ class Keypad(ctx: Context, private val rows: List<List<String>>, private val pre
             else -> Look.FN
         }
     }
+    /** Keys shown faded because they'd do nothing now (MR and MC with nothing in memory). */
+    var dim: (String) -> Boolean = { false }
+
     /** Concentrato: 0 when resting, up to 1 while typing fast; quiets the function keys' type. */
     var hush = 0f
         set(v) { field = v; invalidate() }
@@ -132,6 +135,10 @@ class Keypad(ctx: Context, private val rows: List<List<String>>, private val pre
     override fun onDraw(c: Canvas) {
         val cw = cellW(); val ch = cellH()
         val size = min(cw, ch)
+        // Each key fills its cell, less a gap: round where the cell is square, a pill where it's
+        // tall or wide, never more than 1.2 times as tall as wide
+        val kw = cw * 0.84f
+        val kh = min(ch * 0.82f, kw * 1.2f)
         val pull = context.px(3).toFloat()
         rows.forEachIndexed { ri, row ->
             row.forEachIndexed { ci, id ->
@@ -147,30 +154,39 @@ class Keypad(ctx: Context, private val rows: List<List<String>>, private val pre
                         cx += (dx - cx) / d * k; cy += (dy - cy) / d * k
                     }
                 }
-                drawKey(c, id, cx, cy, size * 0.42f * scale)
+                drawKey(c, id, cx, cy, kw * scale, kh * scale)
             }
         }
     }
 
-    private fun drawKey(c: Canvas, id: String, cx: Float, cy: Float, rad: Float) {
+    private fun drawKey(c: Canvas, id: String, cx: Float, cy: Float, kw: Float, kh: Float) {
         val look = look(id)
+        val dimmed = dim(id)
         val ink = when (look) {
             Look.DIGIT -> Kit.INK
             Look.EQUALS -> Kit.Fixed.IVORY
             else -> Kit.CHAMPAGNE
         }
+        val half = min(kw, kh) / 2f
+        r.set(cx - kw / 2f, cy - kh / 2f, cx + kw / 2f, cy + kh / 2f)
         when (look) {
-            Look.EQUALS -> { fill.color = Kit.ROSSO; c.drawCircle(cx, cy, rad, fill) }
-            Look.OP -> { ring.color = withAlpha(Kit.CHAMPAGNE, 0.75f); c.drawCircle(cx, cy, rad, ring) }
-            Look.DIGIT -> { fill.color = withAlpha(Kit.INK, 0.045f); c.drawCircle(cx, cy, rad, fill) }
+            Look.EQUALS -> { fill.color = Kit.ROSSO; c.drawRoundRect(r, half, half, fill) }
+            Look.OP -> { ring.color = withAlpha(Kit.CHAMPAGNE, 0.75f); r.inset(ring.strokeWidth / 2, ring.strokeWidth / 2); c.drawRoundRect(r, half, half, ring) }
+            Look.DIGIT -> { fill.color = withAlpha(Kit.INK, 0.045f); c.drawRoundRect(r, half, half, fill) }
             Look.FN -> {}
         }
-        if (id == "⌫") { drawBack(c, cx, cy, rad * 0.5f, ink); return }
+        // Type is sized to the key's short side, capped so a tall pill doesn't get giant numerals
+        val rad = min(half, context.px(40).toFloat())
+        if (id == "⌫") { drawBack(c, cx, cy, rad * 0.5f, if (dimmed) withAlpha(ink, 0.35f) else ink); return }
         val s = label(id)
         val big = look == Look.DIGIT || look == Look.OP || look == Look.EQUALS
         text.textSize = rad * when { big -> 0.78f; s.length >= 4 -> 0.46f; s.length == 3 -> 0.56f; else -> 0.66f }
         text.typeface = Kit.sans(context, if (big) 400 else 450)
-        text.color = if (look == Look.FN) withAlpha(ink, 1f - 0.45f * hush) else ink
+        text.color = when {
+            dimmed -> withAlpha(ink, 0.35f)
+            look == Look.FN -> withAlpha(ink, 1f - 0.45f * hush)
+            else -> ink
+        }
         c.drawText(s, cx, cy - (text.ascent() + text.descent()) / 2f, text)
     }
 
@@ -208,6 +224,7 @@ class Keypad(ctx: Context, private val rows: List<List<String>>, private val pre
                 packageName = context.packageName
                 className = "android.widget.Button"
                 setParent(this@Keypad)
+                text = label(id)
                 contentDescription = spoken(id)
                 isEnabled = true; isClickable = true; isFocusable = true; isVisibleToUser = true
                 addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_CLICK)
@@ -255,6 +272,7 @@ class Keypad(ctx: Context, private val rows: List<List<String>>, private val pre
         "⌫" -> "Delete"; "C" -> "Clear"; "÷" -> "Divide"; "×" -> "Times"; "−" -> "Minus"; "+" -> "Plus"
         "=" -> "Equals"; "%" -> "Percent"; "()" -> "Brackets"; "." -> "Point"; "±" -> "Plus or minus"
         "√" -> "Square root"; "π" -> "Pi"; "^" -> "Power"; "!" -> "Factorial"; "²" -> "Squared"
-        "⇅" -> "Swap units"; else -> label(id)
+        "⇅" -> "Swap units"; "MC" -> "Memory clear"; "MR" -> "Memory recall"; "M+" -> "Memory add"; "M−" -> "Memory subtract"
+        else -> label(id)
     }
 }

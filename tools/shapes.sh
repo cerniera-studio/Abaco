@@ -27,7 +27,7 @@ try:
 except Exception:
     print(f"::error::{name}: no layout recorded"); sys.exit(0)
 vw, vh = d["view"]; il, it, ir, ib = d["insets"]; ox, oy = d["origin"]
-need = {"calc": ("sum", "answer", "keys"), "tip": ("from", "tip", "keys")}.get(d["mode"], ("from", "to", "rule", "keys"))
+need = {"calc": ("sum", "answer", "memory", "keys"), "tip": ("from", "tip", "keys")}.get(d["mode"], ("from", "to", "rule", "keys"))
 bad, seen = [], []
 for k in need:
     if k not in d["parts"]: bad.append(f"{k} not laid out"); continue
