@@ -1,0 +1,654 @@
+package com.cerniera.abaco
+
+import android.animation.ValueAnimator
+import android.app.Activity
+import android.app.Application
+import android.content.Intent
+import android.content.res.Configuration
+import android.os.Bundle
+import android.os.SystemClock
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.HapticFeedbackConstants
+import android.view.KeyEvent
+import android.view.View
+import android.view.ViewGroup
+import android.view.WindowInsets
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import com.cerniera.kit.Card
+import com.cerniera.kit.Chips
+import com.cerniera.kit.Crash
+import com.cerniera.kit.Kit
+import com.cerniera.kit.Row
+import com.cerniera.kit.Segmented
+import com.cerniera.kit.Sheet
+import com.cerniera.kit.eyebrow
+import com.cerniera.kit.pressable
+import com.cerniera.kit.px
+import com.cerniera.kit.rounded
+import com.cerniera.kit.text
+import java.math.BigDecimal
+
+class AbacoApp : Application() {
+    override fun onCreate() { super.onCreate(); Crash.install(this, "Abaco") }
+}
+
+/**
+ * Abaco: the family's calculator, replacing Samsung's (3 Dec 2026).
+ *
+ * Calculator: the tape above, the sum and its live answer, the keys below. Convert: Currency, the
+ * eight unit kinds and Tip, each (but Tip) read off a slide rule. Every shape of the Fold:
+ * - cover upright: one column, the keys at the foot within reach of a thumb;
+ * - cover turned: the tape and sum on the left, the keys on the right;
+ * - main screen, either way round: the tape (or the converter) in the left pane, the keys in the
+ *   right, and only here the scientific keys (Mechack's choice, 3 Dec).
+ * Nothing that matters scrolls out of view at rest.
+ */
+class MainActivity : Activity() {
+
+    private enum class Mode { CALC, CONVERT }
+
+    private val prefs by lazy { getSharedPreferences("abaco", MODE_PRIVATE) }
+    private val entry = Entry()
+    private val store by lazy { TapeStore(this) }
+    private val lines by lazy { store.load() }
+    private val rates by lazy { Rates(this) }
+    private var table: Rates.Table? = null
+
+    private var mode = Mode.CALC
+    private var inverse = false
+    private var problem: String? = null
+
+    // Converter: 0 Currency, 1..8 Units.KINDS, 9 Tip
+    private var kind = 1
+    private var cin = "1"
+    private var tipPercent = "15"
+    private var people = 1
+
+    // Views of the current layout
+    private lateinit var host: FrameLayout
+    private var sum: TextView? = null
+    private var answer: TextView? = null
+    private var tape: TapeView? = null
+    private var pad: Keypad? = null
+    private var fromValue: TextView? = null
+    private var toValue: TextView? = null
+    private var rule: SlideRule? = null
+    private var tipOut: LinearLayout? = null
+
+    // Concentrato: how fast the keys are going
+    private var lastKeyAt = 0L
+    private var hush = 0f
+    private var hushAnim: ValueAnimator? = null
+
+    private val main get() = resources.configuration.smallestScreenWidthDp >= 600
+    private val wide get() = resources.configuration.let { it.screenWidthDp > it.screenHeightDp } || main
+
+    override fun onCreate(s: Bundle?) {
+        super.onCreate(s)
+        if (Crash.show(this, "Abaco")) return
+        Kit.follow(this)
+        entry.set(prefs.getString("expr", "") ?: "")
+        entry.angle = if (prefs.getBoolean("rad", false)) Calc.Angle.RAD else Calc.Angle.DEG
+        mode = if (prefs.getString("mode", "calc") == "convert") Mode.CONVERT else Mode.CALC
+        kind = prefs.getInt("kind", 1).coerceIn(0, 9)
+        cin = prefs.getString("cin", "1") ?: "1"
+        tipPercent = prefs.getString("tip", "15") ?: "15"
+        table = rates.table()
+        host = FrameLayout(this).apply { setBackgroundColor(Kit.GROUND) }
+        setContentView(host)
+        opened(intent)
+        render()
+    }
+
+    override fun onNewIntent(i: Intent) { super.onNewIntent(i); setIntent(i); opened(i); render() }
+
+    /** For the emulator walk: --es open convert|calc, --ei kind N. */
+    private fun opened(i: Intent?) {
+        when (i?.getStringExtra("open")) {
+            "convert" -> mode = Mode.CONVERT
+            "calc" -> mode = Mode.CALC
+        }
+        i?.getIntExtra("kind", -1)?.takeIf { it in 0..9 }?.let { kind = it }
+        // ASCII stands in for the signs, as a shell types them: x times, / divide, - minus
+        i?.getStringExtra("type")?.let { t ->
+            entry.clear()
+            t.forEach { c -> press(when (c) { 'x', '*' -> "×"; '/' -> "÷"; '-' -> "−"; else -> c.toString() }, quiet = true) }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (rates.stale(table)) refreshRates()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        prefs.edit().putString("expr", entry.expr).putString("mode", if (mode == Mode.CALC) "calc" else "convert")
+            .putInt("kind", kind).putString("cin", cin).putString("tip", tipPercent)
+            .putBoolean("rad", entry.angle == Calc.Angle.RAD).apply()
+    }
+
+    override fun onConfigurationChanged(c: Configuration) {
+        super.onConfigurationChanged(c)
+        Kit.follow(this)
+        host.setBackgroundColor(Kit.GROUND)
+        render()
+    }
+
+    private fun refreshRates() = rates.refresh { t, _ ->
+        runOnUiThread {
+            if (t != null) { table = t; if (mode == Mode.CONVERT && kind == 0) render() }
+        }
+    }
+
+    // ---- Layout -------------------------------------------------------------------------------
+
+    private fun render() {
+        host.removeAllViews()
+        sum = null; answer = null; tape = null; pad = null; fromValue = null; toValue = null; rule = null; tipOut = null
+        val content = if (mode == Mode.CALC) calcLayout() else convertLayout()
+        content.setOnApplyWindowInsetsListener { v, i ->
+            val b = i.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+            v.setPadding(b.left + px(8), b.top, b.right + px(8), b.bottom + px(6))
+            WindowInsets.CONSUMED
+        }
+        host.addView(content, FrameLayout.LayoutParams(-1, -1))
+        content.requestApplyInsets()
+        if (mode == Mode.CALC) refreshSum() else refreshConvert()
+        record(content)
+    }
+
+    private fun column() = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+    private fun row() = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+
+    private fun calcLayout(): View {
+        val t = TapeView(this, use = { l -> entry.use(l.result); problem = null; refreshSum() }, torn = { lines.clear(); store.save(lines) }, share = { shareTape() })
+        t.show(lines)
+        tape = t
+        val keys = Keypad(this, if (main) SCI_ROWS else BASIC_ROWS) { press(it) }.apply {
+            label = { id -> keyLabel(id) }
+            aspect = if (main) 0.78f else 0.82f
+        }
+        pad = keys
+        val readout = readout()
+        return if (!wide) column().apply {
+            addView(bar(), LinearLayout.LayoutParams(-1, px(48)))
+            addView(t, LinearLayout.LayoutParams(-1, 0, 1f))
+            addView(readout, LinearLayout.LayoutParams(-1, -2))
+            addView(keys, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(6) })
+        } else row().apply {
+            val left = column().apply {
+                addView(bar(), LinearLayout.LayoutParams(-1, px(48)))
+                addView(t, LinearLayout.LayoutParams(-1, 0, 1f))
+                // On the turned cover the sum sits under the tape; on the main screen, over the keys
+                if (!main) addView(readout, LinearLayout.LayoutParams(-1, -2))
+            }
+            addView(left, LinearLayout.LayoutParams(0, -1, if (main) 0.9f else 1f).apply { marginEnd = px(12) })
+            val right = column().apply {
+                gravity = Gravity.BOTTOM
+                if (main) addView(readout, LinearLayout.LayoutParams(-1, -2))
+                addView(keys, LinearLayout.LayoutParams(-1, -2))
+            }
+            addView(right, LinearLayout.LayoutParams(0, -1, if (main) 1.25f else 1f))
+        }
+    }
+
+    /** The sum as typed (large, shrinking to fit) and, under it, the live answer or what's wrong. */
+    private fun readout(): View = column().apply {
+        gravity = Gravity.END
+        setPadding(px(10), px(6), px(10), px(4))
+        val s = text("", 46f, Kit.INK, 350).apply {
+            gravity = Gravity.END or Gravity.BOTTOM
+            maxLines = 2
+            setAutoSizeTextTypeUniformWithConfiguration(22, if (wide && !main) 40 else 52, 1, TypedValue.COMPLEX_UNIT_SP)
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        }
+        val a = text("", 22f, Kit.MUTED, 400).apply { gravity = Gravity.END; isSingleLine = true }
+        addView(s, LinearLayout.LayoutParams(-1, px(if (wide && !main) 96 else 112)))
+        addView(a, LinearLayout.LayoutParams(-1, -2))
+        sum = s; answer = a
+    }
+
+    /** The head: Calculator and Convert, and (main screen) the angle; ⋯ opens the few settings. */
+    private fun bar(): View = row().apply {
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(px(6), 0, 0, 0)
+        fun tab(label: String, m: Mode) = text(label, 16f, if (mode == m) Kit.INK else Kit.MUTED, if (mode == m) 500 else 400).apply {
+            setPadding(px(8), px(10), px(10), px(10))
+            isClickable = true
+            contentDescription = label + if (mode == m) ", selected" else ""
+            setOnClickListener { if (mode != m) { performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK); mode = m; render() } }
+            pressable()
+        }
+        addView(tab("Calculator", Mode.CALC))
+        addView(tab("Convert", Mode.CONVERT))
+        addView(View(context), LinearLayout.LayoutParams(0, 1, 1f))
+        if (main && mode == Mode.CALC) addView(text(if (entry.angle == Calc.Angle.DEG) "Deg" else "Rad", 14f, Kit.CHAMPAGNE, 500).apply {
+            setPadding(px(12), px(10), px(12), px(10))
+            contentDescription = if (entry.angle == Calc.Angle.DEG) "Angles in degrees. Tap for radians" else "Angles in radians. Tap for degrees"
+            isClickable = true
+            setOnClickListener {
+                entry.angle = if (entry.angle == Calc.Angle.DEG) Calc.Angle.RAD else Calc.Angle.DEG
+                performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK); render()
+            }
+        })
+        addView(text("⋯", 22f, Kit.MUTED, 500).apply {
+            setPadding(px(14), px(4), px(10), px(8)); contentDescription = "More"; isClickable = true
+            setOnClickListener { settings() }
+        })
+    }
+
+    // ---- Calculator -----------------------------------------------------------------------------
+
+    private fun keyLabel(id: String): String = when (id) {
+        "sin", "cos", "tan" -> if (inverse) "$id⁻¹" else id
+        "xʸ" -> "xʸ"; "x²" -> "x²"; "x!" -> "x!"; "1/x" -> "1/x"
+        else -> id
+    }
+
+    private fun press(id: String, quiet: Boolean = false) {
+        if (!quiet) pace()
+        if (mode == Mode.CONVERT) { convertKey(id); return }
+        problem = null
+        val was = entry.expr
+        try {
+            when (id) {
+                "0", "1", "2", "3", "4", "5", "6", "7", "8", "9" -> entry.digit(id[0])
+                "." -> entry.point()
+                "+", "−", "×", "÷" -> entry.op(id[0])
+                "%" -> entry.postfix('%')
+                "()" -> entry.brackets()
+                "⌫" -> entry.back()
+                "C" -> entry.clear()
+                "±" -> entry.sign()
+                "=" -> entry.solve()?.let { d ->
+                    val l = Line(d.expr, d.result, System.currentTimeMillis())
+                    lines += l; store.save(lines); tape?.print(l)
+                    settle()
+                }
+                "sin", "cos", "tan" -> entry.insert((if (inverse) "a$id" else id) + "(")
+                "ln", "log" -> entry.insert("$id(")
+                "|x|" -> entry.insert("abs(")
+                "√" -> entry.insert("√")
+                "π" -> entry.insert("π")
+                "e" -> entry.insert("e")
+                "x²" -> entry.postfix('²')
+                "x!" -> entry.postfix('!')
+                "xʸ" -> entry.op('^')
+                "1/x" -> entry.reciprocal()
+                "Inv" -> { inverse = !inverse; pad?.invalidate() }
+            }
+        } catch (p: Calc.Problem) {
+            problem = p.message
+        }
+        if (id == "=" && problem != null) pad?.performHapticFeedback(HapticFeedbackConstants.REJECT)
+        if (was != entry.expr || problem != null || id == "=") refreshSum()
+    }
+
+    private fun refreshSum() {
+        val s = sum ?: return
+        s.text = Fmt.groupExpr(entry.expr).ifEmpty { "0" }
+        s.setTextColor(if (entry.expr.isEmpty()) Kit.MUTED else Kit.INK)
+        val a = answer ?: return
+        when {
+            problem != null -> { a.text = problem; a.setTextColor(Kit.WARN) }
+            else -> { a.text = entry.preview?.let { "= " + Fmt.show(it) } ?: ""; a.setTextColor(Kit.MUTED) }
+        }
+        a.contentDescription = a.text
+    }
+
+    /** = : the answer grows into its place on the family's curve. */
+    private fun settle() {
+        val s = sum ?: return
+        s.scaleX = 0.94f; s.scaleY = 0.94f; s.pivotX = s.width.toFloat(); s.pivotY = s.height.toFloat()
+        s.animate().scaleX(1f).scaleY(1f).setDuration(Kit.SETTLE).setInterpolator(Kit.ease).start()
+    }
+
+    /** Concentrato: keys pressed faster than about three a second quiet the tape and the labels. */
+    private fun pace() {
+        val now = SystemClock.uptimeMillis()
+        val dt = now - lastKeyAt
+        lastKeyAt = now
+        if (dt in 1..320) fadeTo(1f)
+        host.removeCallbacks(rest)
+        host.postDelayed(rest, 900)
+    }
+
+    private val rest = Runnable { fadeTo(0f) }
+
+    private fun fadeTo(to: Float) {
+        if (hush == to) return
+        hushAnim?.cancel()
+        hushAnim = ValueAnimator.ofFloat(hush, to).apply {
+            duration = if (to > 0f) Kit.QUICK else Kit.GLIDE
+            interpolator = Kit.ease
+            addUpdateListener { hush = it.animatedValue as Float; tape?.hush(hush); pad?.hush = hush }
+            start()
+        }
+    }
+
+    private fun shareTape() {
+        if (lines.isEmpty()) return
+        val body = lines.joinToString("\n") { "${Fmt.groupExpr(it.expr)} = ${Fmt.show(it.result)}" }
+        startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, body), "Share the tape"))
+    }
+
+    // ---- Converter ------------------------------------------------------------------------------
+
+    private val kindNames = listOf("Currency") + Units.KINDS.map { it.name } + "Tip"
+    private val unitKind get() = Units.KINDS.getOrNull(kind - 1)
+
+    private fun unitIndex(which: String, k: Kind) = prefs.getInt("${k.name}.$which", if (which == "from") k.from else k.to).coerceIn(0, k.units.size - 1)
+    private fun currency(which: String) = prefs.getString("cur.$which", if (which == "from") "GBP" else "EUR")!!
+
+    private fun convertLayout(): View {
+        val panel = column()
+        panel.addView(Chips(this, kindNames, kind) { i -> kind = i; cin = if (i == 9) "" else "1"; render() }.apply {
+            post { (getChildAt(0) as? ViewGroup)?.getChildAt(kind)?.let { c -> scrollTo((c.left - px(16)).coerceAtLeast(0), 0) } }
+        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(4); bottomMargin = px(10) })
+        if (kind == 9) panel.addView(tipPanel()) else panel.addView(rulePanel())
+        val scroller = ScrollView(this).apply { isVerticalScrollBarEnabled = false; overScrollMode = View.OVER_SCROLL_NEVER; isFillViewport = true; addView(panel) }
+        val keys = Keypad(this, CONVERT_ROWS) { press(it) }.apply {
+            label = { id -> if (id == "use") "Use" else id }
+            look = { id ->
+                when {
+                    id.length == 1 && (id[0].isDigit() || id == ".") -> Keypad.Look.DIGIT
+                    id == "use" -> Keypad.Look.EQUALS
+                    else -> Keypad.Look.FN
+                }
+            }
+            aspect = 0.72f
+        }
+        pad = keys
+        return if (!wide) column().apply {
+            addView(bar(), LinearLayout.LayoutParams(-1, px(48)))
+            addView(scroller, LinearLayout.LayoutParams(-1, 0, 1f))
+            addView(keys, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(6) })
+        } else row().apply {
+            addView(column().apply {
+                addView(bar(), LinearLayout.LayoutParams(-1, px(48)))
+                addView(scroller, LinearLayout.LayoutParams(-1, 0, 1f))
+            }, LinearLayout.LayoutParams(0, -1, 1f).apply { marginEnd = px(12) })
+            addView(column().apply { gravity = Gravity.BOTTOM; addView(keys, LinearLayout.LayoutParams(-1, -2)) },
+                LinearLayout.LayoutParams(0, -1, if (main) 0.85f else 0.9f))
+        }
+    }
+
+    private fun unitButton(name: String, symbol: String, which: String): View = row().apply {
+        gravity = Gravity.CENTER_VERTICAL
+        addView(text(name, 15f, Kit.CHAMPAGNE, 500))
+        addView(text("  ▾", 12f, Kit.CHAMPAGNE))
+        setPadding(px(4), px(8), px(8), px(4))
+        isClickable = true
+        contentDescription = "$name. Change the unit"
+        setOnClickListener { performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK); pick(which) }
+        pressable()
+        tag = symbol
+    }
+
+    private fun rulePanel(): View = column().apply {
+        if (kind == 0 && (table?.rates?.size ?: 0) < 2) {
+            addView(Card(this@MainActivity).apply {
+                row(Row(this@MainActivity, "Rates need a connection once", "Abaco fetches the day's rates from Frankfurter and keeps them, so currency works offline afterwards.", text("Try again", 14f, Kit.CHAMPAGNE, 500)) { refreshRates() })
+            })
+            return@apply
+        }
+        val (fromName, toName) = names()
+        addView(unitButton(fromName.first, fromName.second, "from"))
+        fromValue = text("", 40f, Kit.INK, 350).apply { gravity = Gravity.END; isSingleLine = true; setAutoSizeTextTypeUniformWithConfiguration(20, 40, 1, TypedValue.COMPLEX_UNIT_SP) }
+        addView(fromValue, LinearLayout.LayoutParams(-1, px(54)))
+        rule = SlideRule(this@MainActivity) { v -> cin = Entry.plain(BigDecimal(v).round(java.math.MathContext(12))); refreshConvert(fromRule = true) }
+        addView(rule, LinearLayout.LayoutParams(-1, px(if (wide && !main) 78 else 104)).apply { topMargin = px(6); bottomMargin = px(6) })
+        addView(unitButton(toName.first, toName.second, "to"))
+        toValue = text("", 40f, Kit.INK, 450).apply { gravity = Gravity.END; isSingleLine = true; setAutoSizeTextTypeUniformWithConfiguration(20, 40, 1, TypedValue.COMPLEX_UNIT_SP) }
+        addView(toValue, LinearLayout.LayoutParams(-1, px(54)))
+        if (kind == 0) table?.let { t ->
+            addView(text("Rates of ${Rates.shortDate(t.date)} · Frankfurter", 12f, Kit.MUTED).apply { gravity = Gravity.END; setPadding(0, px(6), px(4), 0) })
+        }
+    }
+
+    /** (name, symbol) of the two units on show. */
+    private fun names(): Pair<Pair<String, String>, Pair<String, String>> {
+        if (kind == 0) {
+            val f = currency("from"); val t = currency("to")
+            return (f to f) to (t to t)
+        }
+        val k = unitKind!!
+        val a = k.units[unitIndex("from", k)]; val b = k.units[unitIndex("to", k)]
+        return (a.name to a.symbol) to (b.name to b.symbol)
+    }
+
+    private fun converted(v: BigDecimal): BigDecimal? {
+        if (kind == 0) {
+            val t = table ?: return null
+            val a = t.rates[currency("from")] ?: return null; val b = t.rates[currency("to")] ?: return null
+            return Money.convert(v, a, b)
+        }
+        val k = unitKind ?: return null
+        return Units.convert(k, k.units[unitIndex("from", k)], k.units[unitIndex("to", k)], v)
+    }
+
+    private fun ratioOffset(): Pair<Double, Double> {
+        val zero = converted(BigDecimal.ZERO)?.toDouble() ?: 0.0
+        val one = converted(BigDecimal.ONE)?.toDouble() ?: 1.0
+        return (one - zero) to zero
+    }
+
+    private fun inputValue(): BigDecimal = runCatching { BigDecimal(cin.replace('−', '-').ifEmpty { "0" }.trimEnd('.')) }.getOrDefault(BigDecimal.ZERO)
+
+    private fun refreshConvert(fromRule: Boolean = false) {
+        if (kind == 9) { refreshTip(); return }
+        val v = inputValue()
+        val out = converted(v)
+        fromValue?.text = Fmt.groupExpr(cin.ifEmpty { "0" })
+        toValue?.text = out?.let { if (kind == 0) Fmt.group(it.setScale(2, java.math.RoundingMode.HALF_UP).toPlainString()) else Fmt.show(it) } ?: "—"
+        val (fs, ts) = names().let { it.first.second to it.second.second }
+        fromValue?.contentDescription = "${fromValue?.text} $fs"; toValue?.contentDescription = "${toValue?.text} $ts"
+        if (!fromRule) rule?.let { r -> val (ratio, off) = ratioOffset(); r.set(v.toDouble(), ratio, off, fs, ts) }
+    }
+
+    private fun convertKey(id: String) {
+        when (id) {
+            "0", "1", "2", "3", "4", "5", "6", "7", "8", "9" -> if (cin.count { it.isDigit() } < 15) cin = if (cin == "0") id else cin + id
+            "." -> if (!cin.contains('.')) cin = if (cin.isEmpty() || cin == "−") "${cin}0." else "$cin."
+            "⌫" -> cin = cin.dropLast(1)
+            "C" -> cin = ""
+            "±" -> cin = if (cin.startsWith("−")) cin.drop(1) else "−$cin"
+            "⇅" -> swap()
+            "use" -> {
+                val r = if (kind == 9) inputValue().let { Tip.of(it, BigDecimal(tipPercent), people).each } else converted(inputValue())
+                r?.let { entry.use(it.stripTrailingZeros()); mode = Mode.CALC; render() }
+                return
+            }
+        }
+        refreshConvert()
+    }
+
+    private fun swap() {
+        if (kind == 0) {
+            val f = currency("from"); val t = currency("to")
+            prefs.edit().putString("cur.from", t).putString("cur.to", f).apply()
+        } else unitKind?.let { k ->
+            val f = unitIndex("from", k); val t = unitIndex("to", k)
+            prefs.edit().putInt("${k.name}.from", t).putInt("${k.name}.to", f).apply()
+        }
+        render()
+    }
+
+    /** Choosing a unit: a sheet of the kind's units, the current one marked. */
+    private fun pick(which: String) {
+        Sheet.show(this, if (which == "from") "Convert from" else "Convert to") { sheet ->
+            val card = Card(this)
+            if (kind == 0) {
+                val t = table ?: return@show
+                val recent = (prefs.getString("cur.recent", "") ?: "").split(",").filter { it.isNotEmpty() }
+                val codes = (Rates.FIRST + recent + t.rates.keys.sorted()).distinct().filter { it in t.rates }
+                val now = currency(which)
+                codes.forEach { code ->
+                    card.row(Row(this, code, t.names[code], if (code == now) text("✓", 16f, Kit.CHAMPAGNE, 500) else null) {
+                        val rec = (listOf(code) + recent).distinct().take(6).joinToString(",")
+                        prefs.edit().putString("cur.$which", code).putString("cur.recent", rec).apply()
+                        sheet.dismiss(); render()
+                    })
+                }
+            } else {
+                val k = unitKind ?: return@show
+                val now = unitIndex(which, k)
+                k.units.forEachIndexed { i, u ->
+                    card.row(Row(this, u.name, u.symbol, if (i == now) text("✓", 16f, Kit.CHAMPAGNE, 500) else null) {
+                        prefs.edit().putInt("${k.name}.$which", i).apply(); sheet.dismiss(); render()
+                    })
+                }
+            }
+            sheet.body.addView(card)
+        }
+    }
+
+    // ---- Tip --------------------------------------------------------------------------------------
+
+    private val tipChoices = listOf("10", "12.5", "15", "18", "20")
+
+    private fun tipPanel(): View = column().apply {
+        addView(eyebrow("Subtotal"))
+        fromValue = text("", 40f, Kit.INK, 350).apply { gravity = Gravity.END; isSingleLine = true; setAutoSizeTextTypeUniformWithConfiguration(20, 40, 1, TypedValue.COMPLEX_UNIT_SP) }
+        addView(fromValue, LinearLayout.LayoutParams(-1, px(54)))
+        addView(eyebrow("Tip"), LinearLayout.LayoutParams(-2, -2).apply { topMargin = px(8) })
+        addView(Chips(this@MainActivity, tipChoices.map { "$it%" }, tipChoices.indexOf(tipPercent).coerceAtLeast(0)) { i -> tipPercent = tipChoices[i]; refreshTip() },
+            LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(6) })
+        addView(row().apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, px(10), 0, 0)
+            addView(eyebrow("Split between"), LinearLayout.LayoutParams(0, -2, 1f))
+            val n = text("$people", 20f, Kit.INK, 450).apply { gravity = Gravity.CENTER; contentDescription = "$people people" }
+            fun step(s: String, d: Int, say: String) = text(s, 22f, Kit.CHAMPAGNE, 500).apply {
+                gravity = Gravity.CENTER; contentDescription = say; isClickable = true
+                background = rounded(0, px(22).toFloat(), Kit.HAIRLINE, px(1))
+                setOnClickListener {
+                    people = (people + d).coerceIn(1, 99); n.text = "$people"; n.contentDescription = "$people people"
+                    performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK); refreshTip()
+                }
+            }
+            addView(step("−", -1, "One fewer"), LinearLayout.LayoutParams(px(44), px(44)))
+            addView(n, LinearLayout.LayoutParams(px(48), -2))
+            addView(step("+", 1, "One more"), LinearLayout.LayoutParams(px(44), px(44)))
+        })
+        tipOut = column().apply { setPadding(0, px(12), 0, 0) }
+        addView(tipOut)
+    }
+
+    private fun refreshTip() {
+        fromValue?.text = Fmt.groupExpr(cin.ifEmpty { "0" })
+        val out = tipOut ?: return
+        out.removeAllViews()
+        val r = Tip.of(inputValue(), BigDecimal(tipPercent), people)
+        fun line(label: String, v: BigDecimal, strong: Boolean = false) = row().apply {
+            gravity = Gravity.CENTER_VERTICAL; setPadding(0, px(5), 0, px(5))
+            addView(text(label, 15f, Kit.MUTED), LinearLayout.LayoutParams(0, -2, 1f))
+            addView(text(Fmt.money(v), if (strong) 30f else 20f, Kit.INK, if (strong) 450 else 400))
+        }
+        out.addView(line("Tip", r.tip))
+        out.addView(line("Total", r.total))
+        if (people > 1) out.addView(line("Each", r.each, strong = true))
+    }
+
+    // ---- Settings ---------------------------------------------------------------------------------
+
+    private fun settings() {
+        Sheet.show(this, "Abaco") { sheet ->
+            val b = sheet.body
+            b.addView(eyebrow("How it works"))
+            b.addView(text("Sums are worked in exact decimals, so 0.1 + 0.2 is 0.3. Percent works as on Samsung's calculator: 50 + 10% is 55. " +
+                "Each answer prints on the tape: tap a line to use it, hold to copy it, drag it sideways to tear the tape off. " +
+                "Scientific keys appear on the main screen. In Convert, drag the slide rule or type; Use sends the answer to the calculator.",
+                14f, Kit.MUTED).apply { setLineSpacing(0f, 1.25f); setPadding(0, px(6), 0, px(16)) })
+            b.addView(eyebrow("Angles"))
+            b.addView(Segmented(this, listOf("Degrees", "Radians"), if (entry.angle == Calc.Angle.DEG) 0 else 1) { i ->
+                entry.angle = if (i == 0) Calc.Angle.DEG else Calc.Angle.RAD
+                if (mode == Mode.CALC) { refreshSum(); host.post { render() } }
+            }, LinearLayout.LayoutParams(-1, px(48)).apply { topMargin = px(8); bottomMargin = px(16) })
+            b.addView(eyebrow("Currency rates"))
+            val t = table
+            val note = text("Refresh", 14f, Kit.CHAMPAGNE, 500)
+            val r = Row(this, if (t != null) "Rates of ${Rates.shortDate(t.date)}" else "No rates yet",
+                "From Frankfurter (frankfurter.dev): reference rates from central banks, once each working day. Abaco's only use of the internet.", note) {
+                note.text = "Fetching…"
+                rates.refresh { nt, err -> runOnUiThread { if (nt != null) { table = nt; note.text = "Updated" } else note.text = err ?: "Try again" } }
+            }
+            b.addView(Card(this).apply { row(r) }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(8); bottomMargin = px(16) })
+            b.addView(eyebrow("Tape"))
+            b.addView(Card(this).apply {
+                row(Row(this@MainActivity, "Tear off the tape", "${lines.size} line${if (lines.size == 1) "" else "s"}") {
+                    lines.clear(); store.save(lines); tape?.show(lines); sheet.dismiss()
+                })
+            }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(8) })
+        }
+    }
+
+    // ---- Keyboard: a hardware keyboard or a Ribalta-style pad types straight into the sum ---------
+
+    override fun onKeyDown(code: Int, e: KeyEvent): Boolean {
+        val ch = e.unicodeChar.toChar()
+        val id = when {
+            code == KeyEvent.KEYCODE_DEL -> "⌫"
+            code == KeyEvent.KEYCODE_ESCAPE || code == KeyEvent.KEYCODE_CLEAR -> "C"
+            code == KeyEvent.KEYCODE_ENTER || code == KeyEvent.KEYCODE_NUMPAD_ENTER || ch == '=' -> if (mode == Mode.CALC) "=" else null
+            ch in '0'..'9' -> ch.toString()
+            ch == '.' || ch == ',' -> "."
+            ch == '+' -> "+"; ch == '-' -> "−"; ch == '*' || ch == 'x' -> "×"; ch == '/' -> "÷"
+            ch == '%' -> "%"
+            ch == '^' -> "xʸ"
+            ch == '(' -> { if (mode == Mode.CALC) { entry.open(); refreshSum() }; return true }
+            ch == ')' -> { if (mode == Mode.CALC) { entry.close(); refreshSum() }; return true }
+            else -> null
+        } ?: return super.onKeyDown(code, e)
+        press(id)
+        return true
+    }
+
+    // ---- For the shapes test ------------------------------------------------------------------------
+
+    private fun record(root: View) {
+        root.viewTreeObserver.addOnGlobalLayoutListener {
+            if (root.height <= 0) return@addOnGlobalLayoutListener
+            fun box(v: View?): String? = v?.takeIf { it.height > 0 && it.isShown }?.let { val p = IntArray(2); it.getLocationInWindow(p); "[${p[0]}, ${p[1]}, ${p[0] + it.width}, ${p[1] + it.height}]" }
+            val parts = if (mode == Mode.CALC) mapOf("sum" to sum, "answer" to answer, "keys" to pad, "tape" to tape)
+                else mapOf("from" to fromValue, "to" to toValue, "rule" to rule, "keys" to pad)
+            val inset = root.rootWindowInsets?.getInsets(WindowInsets.Type.systemBars())
+            val o = IntArray(2).also { root.getLocationInWindow(it) }
+            val boxes = parts.mapNotNull { (k, v) -> box(v)?.let { "\"$k\": $it" } }.joinToString(", ")
+            val json = "{\"mode\": \"${mode.name.lowercase()}\", \"density\": ${resources.displayMetrics.density}, \"wide\": $wide, \"main\": $main, \"rotation\": ${display?.rotation ?: 0}, " +
+                "\"origin\": [${o[0]}, ${o[1]}], \"view\": [${root.width}, ${root.height}], " +
+                "\"insets\": [${inset?.left ?: 0}, ${inset?.top ?: 0}, ${inset?.right ?: 0}, ${inset?.bottom ?: 0}], " +
+                "\"keyRow\": ${pad?.let { it.height / (if (mode == Mode.CALC) (if (main) SCI_ROWS else BASIC_ROWS).size else CONVERT_ROWS.size) } ?: 0}, \"parts\": {$boxes}}"
+            runCatching { java.io.File(filesDir, "layout.json").writeText(json) }
+        }
+    }
+
+    companion object {
+        val BASIC_ROWS = listOf(
+            listOf("C", "⌫", "%", "÷"),
+            listOf("7", "8", "9", "×"),
+            listOf("4", "5", "6", "−"),
+            listOf("1", "2", "3", "+"),
+            listOf("()", "0", ".", "="),
+        )
+        // The main screen only: three scientific columns before the usual four
+        val SCI_ROWS = listOf(
+            listOf("sin", "cos", "tan", "C", "⌫", "%", "÷"),
+            listOf("ln", "log", "1/x", "7", "8", "9", "×"),
+            listOf("x²", "xʸ", "√", "4", "5", "6", "−"),
+            listOf("π", "e", "x!", "1", "2", "3", "+"),
+            listOf("Inv", "±", "|x|", "()", "0", ".", "="),
+        )
+        val CONVERT_ROWS = listOf(
+            listOf("7", "8", "9", "⌫"),
+            listOf("4", "5", "6", "C"),
+            listOf("1", "2", "3", "⇅"),
+            listOf("±", "0", ".", "use"),
+        )
+    }
+}

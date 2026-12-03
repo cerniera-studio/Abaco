@@ -1,0 +1,129 @@
+name: Build APK
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+
+      - name: Check the signing secret
+        env:
+          CERNIERA_SIGNING_PASSWORD: ${{ secrets.CERNIERA_SIGNING_PASSWORD }}
+        run: |
+          if [ -z "$CERNIERA_SIGNING_PASSWORD" ]; then
+            echo "::error::The org secret CERNIERA_SIGNING_PASSWORD is missing, so this build can't be signed with the app's key"
+            exit 1
+          fi
+
+      # Once, on the first build of main: Abaco's own key, encrypted with the org secret, so the
+      # password is never typed or seen anywhere but GitHub. Every later build signs with it.
+      - name: Make the signing key (first build only)
+        if: github.ref == 'refs/heads/main' && hashFiles('signing/abaco-2026.p12') == ''
+        env:
+          CERNIERA_SIGNING_PASSWORD: ${{ secrets.CERNIERA_SIGNING_PASSWORD }}
+        run: |
+          mkdir -p signing
+          keytool -genkeypair -alias abaco -keyalg RSA -keysize 2048 -validity 10000 \
+            -storetype PKCS12 -keystore signing/abaco-2026.p12 \
+            -storepass:env CERNIERA_SIGNING_PASSWORD -keypass:env CERNIERA_SIGNING_PASSWORD \
+            -dname "CN=Cerniera Abaco, O=Cerniera Studio, C=GB"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add signing/abaco-2026.p12
+          git commit -m "Abaco's signing key, made once by the build (encrypted with the org secret)"
+          git push
+
+      - name: Test the arithmetic and build the APK
+        env:
+          CERNIERA_SIGNING_PASSWORD: ${{ secrets.CERNIERA_SIGNING_PASSWORD }}
+        shell: bash
+        run: |
+          set +e
+          gradle testDebugUnitTest assembleDebug --no-daemon 2>&1 | tee build.log
+          status=${PIPESTATUS[0]}
+          # Compiler, Gradle and test errors as annotations, readable without the full log
+          grep -E "^e: |What went wrong|^> [^T]|Could not|rror:|FAILED" build.log | grep -v "^> Task" | head -15 | while IFS= read -r line; do echo "::error::${line}"; done
+          exit $status
+
+      - name: Name the APK
+        run: cp app/build/outputs/apk/debug/app-debug.apk Abaco.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Abaco
+          path: Abaco.apk
+
+      # Builds on main are releases; other branches publish a pre-release, to try before merging
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
+          name: Abaco build ${{ github.run_number }}${{ github.ref != 'refs/heads/main' && format(' ({0})', github.ref_name) || '' }}
+          prerelease: ${{ github.ref != 'refs/heads/main' }}
+          files: Abaco.apk
+
+  # Installs on a clean emulator, walks through every screen, and fails the run if the app crashed.
+  emulator-test:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: Abaco
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Run on emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 33
+          arch: x86_64
+          target: google_apis
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          disable-animations: true
+          script: bash tools/emulator_test.sh
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: emulator
+          path: |
+            shot-*.png
+            shapes.txt
+            app-log.txt
+
+      - name: Attach screenshots to the release
+        if: always()
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
+          files: |
+            shot-*.png
+            shapes.txt
+            app-log.txt
