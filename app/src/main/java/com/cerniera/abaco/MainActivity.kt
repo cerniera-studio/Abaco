@@ -91,6 +91,9 @@ class MainActivity : Activity() {
         super.onCreate(s)
         if (Crash.show(this, "Abaco")) return
         Kit.follow(this)
+        // Edge to edge on every Android version (16 on the Fold enforces it; 13 doesn't), so the
+        // bars are kept clear once, by the insets below, never twice
+        window.setDecorFitsSystemWindows(false)
         entry.set(prefs.getString("expr", "") ?: "")
         entry.angle = if (prefs.getBoolean("rad", false)) Calc.Angle.RAD else Calc.Angle.DEG
         mode = if (prefs.getString("mode", "calc") == "convert") Mode.CONVERT else Mode.CALC
