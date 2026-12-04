@@ -122,10 +122,13 @@ class MainActivity : Activity() {
             "calc" -> mode = Mode.CALC
         }
         i?.getIntExtra("kind", -1)?.takeIf { it in 0..9 }?.let { kind = it }
-        // ASCII stands in for the signs, as a shell types them: x times, / divide, - minus
+        // ASCII stands in for the signs, as a shell types them: x times, / divide, - minus;
+        // P is M+, N is M−, R is MR, Z is MC
         i?.getStringExtra("type")?.let { t ->
             entry.clear()
-            t.forEach { c -> press(when (c) { 'x', '*' -> "×"; '/' -> "÷"; '-' -> "−"; else -> c.toString() }, quiet = true) }
+            t.forEach { c ->
+                press(when (c) { 'x', '*' -> "×"; '/' -> "÷"; '-' -> "−"; 'P' -> "M+"; 'N' -> "M−"; 'R' -> "MR"; 'Z' -> "MC"; else -> c.toString() }, quiet = true)
+            }
         }
     }
 

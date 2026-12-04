@@ -18,8 +18,9 @@ start --es type "1/0="
 shot calc-problem
 start --es type "48/3+"
 shot calc-typing
-# Memory: the typed sum's answer into memory, then recalled into a new sum
-tap_text "M+"; sleep 1; start --es type "2x"; tap_text "MR"; sleep 1; shot calc-memory
+# Memory: 48 ÷ 3 = 16 into memory (M+), then 2 × MR = 32, with M 16 shown above the sum
+start --es type "Z48/3=P2xR="
+shot calc-memory
 
 # The settings sheet
 tap_text "Settings"; sleep 2; shot settings
