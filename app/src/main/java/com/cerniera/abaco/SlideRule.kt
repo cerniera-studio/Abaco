@@ -80,6 +80,9 @@ class SlideRule(ctx: Context, private val dragged: (Double) -> Unit) : View(ctx)
         if (last - first > 2000) return
         val edge = if (top) y1 else y0
         val dir = if (top) -1f else 1f
+        // A low rule (a turned S22 Ultra) has shorter marks, so its numbers keep their full height
+        val low = height < context.px(70)
+        val off = context.px(if (low) 3 else 6)
         ink.color = withAlpha(Kit.MUTED, 0.6f)
         ink.strokeWidth = context.px(1).toFloat()
         c.drawLine(0f, edge, w, edge, ink)
@@ -91,13 +94,13 @@ class SlideRule(ctx: Context, private val dragged: (Double) -> Unit) : View(ctx)
             if (x < -context.px(40) || x > w + context.px(40)) continue
             val isMajor = (i % 10L) == 0L
             val isHalf = (i % 5L) == 0L
-            val len = (y1 - y0) * when { isMajor -> 0.42f; isHalf -> 0.26f; else -> 0.15f }
+            val len = (y1 - y0) * when { isMajor -> if (low) 0.3f else 0.42f; isHalf -> if (low) 0.2f else 0.26f; else -> if (low) 0.12f else 0.15f }
             ink.color = if (isMajor) Kit.INK else withAlpha(Kit.MUTED, 0.8f)
             ink.strokeWidth = context.px(if (isMajor) 1.4f else 1f).toFloat()
             c.drawLine(x, edge, x, edge + dir * len, ink)
             if (isMajor) {
                 val label = RuleScale.label(v)
-                val ty = if (top) edge - len - context.px(6) else edge + len + context.px(6) - type.ascent()
+                val ty = if (top) edge - len - off else edge + len + off - type.ascent()
                 // Never under the hairline, where the reading above already says it, nor cut by the edge
                 type.color = withAlpha(Kit.INK, RuleScale.presence(x, type.measureText(label) / 2f, w, context.px(4).toFloat()))
                 c.drawText(label, x, ty, type)
