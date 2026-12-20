@@ -48,20 +48,18 @@ class Choices(ctx: Context, options: List<String>, private var index: Int, priva
         }
     }
 
-    /** A pill's left edge and width within its row. */
+    /** A pill's left edge and width: its own name, and an equal share of what its row has left over. */
     private fun place(i: Int, w: Int): Pair<Float, Float> {
-        if (plan.rows > 1) {
-            val each = (w - gap * (plan.columns - 1f)) / plan.columns
-            return (i % plan.columns) * (each + gap) to each
-        }
-        // One row: each name takes its own width and an equal share of what is left over
-        val share = (w - gap * (childCount - 1f) - widths.sum() * plan.shrink) / childCount
-        return (0 until i).fold(0f) { x, k -> x + widths[k] * plan.shrink + share + gap } to widths[i] * plan.shrink + share
+        val first = i - i % plan.columns
+        val row = (first until minOf(first + plan.columns, childCount)).map { widths[it] * plan.shrink }
+        val share = (w - gap * (row.size - 1f) - row.sum()) / row.size
+        val at = i - first
+        return (0 until at).fold(0f) { x, k -> x + row[k] + share + gap } to row[at] + share
     }
 
     override fun onMeasure(wSpec: Int, hSpec: Int) {
         val w = MeasureSpec.getSize(wSpec)
-        plan = Grid.plan(widths, w.toFloat(), context.px(4).toFloat(), gap.toFloat(), low)
+        plan = Grid.plan(widths, w.toFloat(), gap.toFloat(), context.px(1).toFloat(), low)
         for (i in 0 until childCount) {
             val c = getChildAt(i) as TextView
             c.setTextSize(TypedValue.COMPLEX_UNIT_PX, paint.textSize * plan.shrink)
@@ -72,7 +70,7 @@ class Choices(ctx: Context, options: List<String>, private var index: Int, priva
 
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
         for (i in 0 until childCount) {
-            val x = place(i, r - l).first.toInt(); val y = (if (plan.rows > 1) i / plan.columns else 0) * (tall + gap)
+            val x = place(i, r - l).first.toInt(); val y = i / plan.columns * (tall + gap)
             getChildAt(i).let { it.layout(x, y, x + it.measuredWidth, y + tall) }
         }
     }

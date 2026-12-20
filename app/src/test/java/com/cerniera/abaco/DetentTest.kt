@@ -19,16 +19,16 @@ class DetentTest {
         assertEquals(MINOR, Detent.crossed(20, 21)); assertEquals(MINOR, Detent.crossed(20, 19)); assertEquals(MINOR, Detent.crossed(0, 1))
     }
 
-    // Names as measured at 14 sp, in dp
-    private val names = listOf(45f, 23f, 33f, 61f, 36f, 30f, 28f, 36f, 30f, 18f)
+    // Names as they measure at 14 sp, in dp: Temperature is by far the longest
+    private val names = listOf(56f, 29f, 41f, 76f, 45f, 37f, 34f, 43f, 33f, 20f)
+    private fun at(w: Float, low: Boolean = false) = Grid.plan(names, w, 6f, 1f, low)
 
     @Test fun tenConvertersAreAlwaysInView() {
-        assertEquals(Grid.Plan(10, 1, 1f), Grid.plan(names, 490f, 4f, 6f))   // the turned cover
-        assertEquals(Grid.Plan(5, 2, 1f), Grid.plan(names, 395f, 4f, 6f))    // the Fold's cover
-        // An S22 Ultra turned: narrower, and shorter still, so the names draw in and stay on one row
-        Grid.plan(names, 425f, 4f, 6f, low = true).let { assertEquals(1, it.rows); assertTrue(it.shrink > 0.8f) }
-        val s22 = Grid.plan(names, 368f, 4f, 6f)
-        assertEquals(5, s22.columns); assertTrue(s22.shrink > 0.9f)
-        for (w in 150..900) Grid.plan(names, w.toFloat(), 4f, 6f).let { assertTrue(it.columns * it.rows >= 10 && it.shrink in 0.5f..1f) }
+        assertEquals(Grid.Plan(5, 2, 1f), at(395f))   // the Fold's cover: two rows, full size
+        assertEquals(Grid.Plan(5, 2, 1f), at(368f))   // an S22 Ultra
+        at(304f).let { assertEquals(2, it.rows); assertTrue(it.shrink > 0.95f) }
+        at(490f, low = true).let { assertEquals(1, it.rows); assertTrue(it.shrink > 0.85f) }   // the turned cover
+        at(425f, low = true).let { assertEquals(1, it.rows) }                                   // an S22 Ultra, turned
+        for (w in 150..900) at(w.toFloat()).let { assertTrue(it.columns * it.rows >= 10 && it.shrink in 0.5f..1f) }
     }
 }

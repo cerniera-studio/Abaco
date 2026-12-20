@@ -35,7 +35,7 @@ import kotlin.math.roundToInt
  * slide rule.
  */
 @SuppressLint("ViewConstructor")
-class HistoryPanel(ctx: Context, private val from: String, private val to: String, private val short: Boolean, dated: String,
+class HistoryPanel(ctx: Context, private val from: String, private val to: String, private val short: Boolean, snug: Boolean, dated: String,
                    private var period: Period, private val chosen: (Period) -> Unit, private val retry: () -> Unit) : LinearLayout(ctx) {
 
     private val head = ctx.text("", 13f, Kit.MUTED, 400).apply { isSingleLine = true }
@@ -91,7 +91,7 @@ class HistoryPanel(ctx: Context, private val from: String, private val to: Strin
             addView(context.text(dated, 12f, Kit.MUTED).apply { isSingleLine = true; setPadding(context.px(8), 0, context.px(4), 0) }, LayoutParams(-2, -1))
         }, LayoutParams(-1, context.px(18)))
         else addView(head, LayoutParams(-1, context.px(18)))
-        line.minimumHeight = context.px(if (short) 36 else 78)
+        line.minimumHeight = context.px(if (short) 36 else if (snug) 44 else 78)
         addView(line, LayoutParams(-1, 0, 1f).apply { topMargin = context.px(2); bottomMargin = context.px(4) })
         val row = LinearLayout(context).apply { orientation = HORIZONTAL }
         cells.forEachIndexed { i, c -> row.addView(c, LayoutParams(0, -2, 1f).apply { if (i > 0) marginStart = context.px(4) }) }

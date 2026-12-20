@@ -27,27 +27,26 @@ object Detent {
 }
 
 /**
- * How the converter's choices are set out so that every one is in view: one row if they all fit
- * across, otherwise equal columns in as few rows as the longest name allows.
+ * How the converter's choices are set out so that every one is in view: in as few rows as hold
+ * them at full size, shared evenly. Within a row each pill follows its own name, so one long word
+ * (Temperature) never makes the others small.
  */
 object Grid {
-    data class Plan(val columns: Int, val rows: Int, /** How far the type must shrink to fit, 1 for not at all. */ val shrink: Float)
+    data class Plan(val columns: Int, val rows: Int, /** How far the type draws in to fit, 1 for not at all. */ val shrink: Float)
 
-    /** [text] are the names' widths, [pad] the least room each side of a name, [gap] between
-     * pills. In a [low] window height is scarcer than type, so one row may draw its names in to fit. */
-    fun plan(text: List<Float>, width: Float, pad: Float, gap: Float, low: Boolean = false): Plan {
+    /**
+     * [text] are the names' widths, [gap] the space between pills. A [low] window (a turned cover)
+     * has no height to spare, so there one row may draw its names in to fit.
+     */
+    fun plan(text: List<Float>, width: Float, gap: Float, unit: Float, low: Boolean = false): Plan {
         val n = text.size
         if (n == 0) return Plan(1, 1, 1f)
-        val one = (width - gap * (n - 1) - pad * 2 * n) / text.sum()
-        if (one >= 1f || (low && one >= 0.78f)) return Plan(n, 1, min(1f, one))
-        val widest = text.max()
-        // Two rows before anything else, with the type drawn in a little if it must be; three only
-        // where that would leave it too small to read
-        for (rows in 2..n) {
+        for (rows in 1..n) {
             val cols = (n + rows - 1) / rows
-            val room = (width - gap * (cols - 1)) / cols - pad * 2
-            val s = min(1f, room / widest)
-            if (s >= 0.82f || cols == 1) return Plan(cols, rows, max(s, 0.5f))
+            fun fit(pad: Float) = text.chunked(cols).minOf { r -> (width - gap * (r.size - 1) - pad * 2 * r.size) / r.sum() }
+            if (fit(7 * unit) >= 1f) return Plan(cols, rows, 1f)
+            if (low && rows == 1 && fit(3 * unit) >= 0.72f) return Plan(cols, rows, min(1f, fit(3 * unit)))
+            if (rows == 2 && fit(3 * unit) >= 0.8f) return Plan(cols, rows, min(1f, fit(3 * unit)))
         }
         return Plan(1, n, 1f)
     }
