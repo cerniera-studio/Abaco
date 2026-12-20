@@ -11,7 +11,6 @@ import android.graphics.Path
 import android.graphics.Shader
 import android.util.TypedValue
 import android.view.Gravity
-import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
@@ -74,7 +73,7 @@ class HistoryPanel(ctx: Context, private val from: String, private val to: Strin
             isClickable = true
             setOnClickListener {
                 if (series?.start(p) == null) return@setOnClickListener
-                performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                Touch.choose()
                 period = p; chosen(p); paint(animate = true)
             }
             pressable()
@@ -106,7 +105,7 @@ class HistoryPanel(ctx: Context, private val from: String, private val to: Strin
         if (series != null) return
         head.text = "The past year needs a connection. Try again"
         head.setTextColor(Kit.CHAMPAGNE)
-        head.setOnClickListener { performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK); waiting(); retry() }
+        head.setOnClickListener { Touch.choose(); waiting(); retry() }
     }
 
     fun show(s: Series) {
@@ -260,11 +259,18 @@ private class HistoryLine(ctx: Context, private val touched: (Point?) -> Unit) :
         } else c.drawCircle(px(1f), py(mix(N - 1)), r * 1.2f, dot)
     }
 
+    /** Each day is a small mark; the first days of a month and of a year are firmer. */
+    private fun passed(from: Int, to: Int): Detent.Mark {
+        if (from !in pts.indices) return Detent.Mark.HALF
+        val a = pts[minOf(from, to)].date; val b = pts[maxOf(from, to)].date
+        return if (a.year != b.year || a.month != b.month) Detent.Mark.MAJOR else Detent.Mark.MINOR
+    }
+
     private fun read(x: Float) {
         if (pts.size < 2) return
         val want = ((x - side) / (width - side * 2)).coerceIn(0f, 1f)
         val i = pts.indices.minByOrNull { abs(u(it) - want) } ?: return
-        if (i != at) { at = i; performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK); touched(pts[i]); invalidate() }
+        if (i != at) { Touch.mark(passed(at, i)); at = i; touched(pts[i]); invalidate() }
     }
 
     @SuppressLint("ClickableViewAccessibility")

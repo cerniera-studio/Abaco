@@ -6,7 +6,6 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.view.Gravity
-import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
@@ -70,7 +69,7 @@ class TapeView(private val ctx: Context, private val use: (Line) -> Unit, privat
         addView(empty, LayoutParams(-1, -1, Gravity.CENTER))
         fun chip(s: String, tap: () -> Unit) = ctx.text(s, 13f, Kit.CHAMPAGNE, 500).apply {
             setPadding(ctx.px(12), ctx.px(8), ctx.px(4), ctx.px(8)); isClickable = true
-            setOnClickListener { if (actions.alpha > 0.5f) { performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK); tap() } }
+            setOnClickListener { if (actions.alpha > 0.5f) { Touch.choose(); tap() } }
         }
         actions.addView(chip("Share") { share() })
         actions.addView(chip("Clear") { tear() })
@@ -111,9 +110,9 @@ class TapeView(private val ctx: Context, private val use: (Line) -> Unit, privat
         addView(ans, LinearLayout.LayoutParams(-2, -2).apply { marginStart = ctx.px(10) })
         contentDescription = "${l.expr} equals ${Fmt.show(l.result)}. Tap to use, hold to copy"
         isClickable = true
-        setOnClickListener { performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK); use(l) }
+        setOnClickListener { Touch.choose(); use(l) }
         setOnLongClickListener {
-            performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            Touch.commit()
             (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Abaco", Fmt.show(l.result).replace(",", "").replace('−', '-')))
             true
         }
@@ -121,7 +120,7 @@ class TapeView(private val ctx: Context, private val use: (Line) -> Unit, privat
 
     fun tear() {
         if (count == 0) return
-        performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+        Touch.commit()
         list.animate().translationX(width.toFloat()).alpha(0f).setDuration(Kit.GLIDE).setInterpolator(Kit.ease).withEndAction {
             list.translationX = 0f; list.alpha = 1f
             show(emptyList()); torn()

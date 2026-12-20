@@ -8,7 +8,6 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
 import android.os.Bundle
-import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.accessibility.AccessibilityNodeInfo
@@ -94,7 +93,7 @@ class Keypad(ctx: Context, private val rows: List<List<String>>, private val pre
                 held = rows[k.first][k.second]
                 dx = (k.second + 0.5f) * cellW(); dy = (k.first + 0.5f) * cellH()
                 sink(1f, 70)
-                performHapticFeedback(if (held == "=") HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.KEYBOARD_TAP)
+                when (held) { "=", "use" -> Touch.commit(); "⇅" -> Touch.swap(); else -> Touch.press() }
                 pressed(held!!)
                 // Backspace repeats while held, as a held key would
                 if (held == "⌫") postDelayed(repeat, 450)
@@ -102,6 +101,8 @@ class Keypad(ctx: Context, private val rows: List<List<String>>, private val pre
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 removeCallbacks(repeat)
+                // The key comes back up under the finger
+                if (held != null && held != "=" && held != "use" && held != "⇅") Touch.release()
                 held = null
                 sink(0f, Kit.SETTLE)
                 if (e.actionMasked == MotionEvent.ACTION_UP) performClick()
@@ -116,7 +117,7 @@ class Keypad(ctx: Context, private val rows: List<List<String>>, private val pre
     private val repeat = object : Runnable {
         override fun run() {
             if (held != "⌫") return
-            performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            Touch.press()
             pressed("⌫")
             postDelayed(this, 70)
         }

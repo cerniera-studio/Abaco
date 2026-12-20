@@ -30,3 +30,5 @@ Things the emulator can't show, checked by hand on the Galaxy Z Fold 8 Ultra. Of
 
 - [ ] The Quick Settings tile opens Abaco from the cover screen's shade
 - [ ] The icon reads well in the icon pack's silver
+- [ ] The slide rule: small marks, halves and numbers each feel different, on the Fold and on the S22 Ultra
+- [ ] Settings, Feel: Soft, Firm and Strong are clearly apart

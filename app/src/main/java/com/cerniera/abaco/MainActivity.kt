@@ -9,7 +9,6 @@ import android.os.Bundle
 import android.os.SystemClock
 import android.util.TypedValue
 import android.view.Gravity
-import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
@@ -19,7 +18,6 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import com.cerniera.kit.Card
-import com.cerniera.kit.Chips
 import com.cerniera.kit.Crash
 import com.cerniera.kit.Kit
 import com.cerniera.kit.Row
@@ -84,6 +82,7 @@ class MainActivity : Activity() {
     private var rule: SlideRule? = null
     private var tipOut: LinearLayout? = null
     private var past: HistoryPanel? = null
+    private var kinds: Choices? = null
 
     // Concentrato: how fast the keys are going
     private var lastKeyAt = 0L
@@ -97,6 +96,7 @@ class MainActivity : Activity() {
         super.onCreate(s)
         if (Crash.show(this, "Abaco")) return
         Kit.follow(this)
+        Touch.start(this)
         // Edge to edge on every Android version (16 on the Fold enforces it; 13 doesn't), so the
         // bars are kept clear once, by the insets below, never twice
         window.setDecorFitsSystemWindows(false)
@@ -174,7 +174,7 @@ class MainActivity : Activity() {
     private fun render() {
         drawn = shape()
         host.removeAllViews()
-        sum = null; answer = null; tape = null; pad = null; memLabel = null; memKeys = null; fromValue = null; toValue = null; rule = null; tipOut = null; past = null
+        sum = null; answer = null; tape = null; pad = null; memLabel = null; memKeys = null; fromValue = null; toValue = null; rule = null; tipOut = null; past = null; kinds = null
         val content = if (mode == Mode.CALC) calcLayout() else convertLayout()
         content.setOnApplyWindowInsetsListener { v, i ->
             val b = i.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
@@ -274,7 +274,7 @@ class MainActivity : Activity() {
             setPadding(px(8), px(10), px(10), px(10))
             isClickable = true
             contentDescription = label + if (mode == m) ", selected" else ""
-            setOnClickListener { if (mode != m) { performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK); commit(); mode = m; render() } }
+            setOnClickListener { if (mode != m) { Touch.choose(); commit(); mode = m; render() } }
             pressable()
         }
         addView(tab("Calculator", Mode.CALC))
@@ -286,14 +286,14 @@ class MainActivity : Activity() {
             isClickable = true
             setOnClickListener {
                 entry.angle = if (entry.angle == Calc.Angle.DEG) Calc.Angle.RAD else Calc.Angle.DEG
-                performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK); render()
+                Touch.choose(); render()
             }
         })
         addView(text("Settings", 14f, Kit.CHAMPAGNE, 500).apply {
             setPadding(px(14), px(7), px(14), px(7))
             background = rounded(0, px(18).toFloat(), Kit.HAIRLINE, px(1))
             isClickable = true
-            setOnClickListener { performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK); settings() }
+            setOnClickListener { Touch.choose(); settings() }
             pressable()
         }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = px(6); marginEnd = px(4) })
     }
@@ -346,7 +346,7 @@ class MainActivity : Activity() {
         } catch (p: Calc.Problem) {
             problem = p.message
         }
-        if (id == "=" && problem != null) pad?.performHapticFeedback(HapticFeedbackConstants.REJECT)
+        if (id == "=" && problem != null) Touch.refuse()
         if (!entry.answered) commit()
         if (was != entry.expr || problem != null || id == "=") refreshSum()
     }
@@ -437,9 +437,8 @@ class MainActivity : Activity() {
 
     private fun convertLayout(): View {
         val panel = column()
-        panel.addView(Chips(this, kindNames, kind) { i -> kind = i; cin = if (i == 9) "" else "1"; render() }.apply {
-            post { (getChildAt(0) as? ViewGroup)?.getChildAt(kind)?.let { c -> scrollTo((c.left - px(16)).coerceAtLeast(0), 0) } }
-        }, LinearLayout.LayoutParams(-1, -2).apply { val tight = wide && !main && kind == 0; topMargin = px(if (tight) 0 else 4); bottomMargin = px(if (tight) 4 else 10) })
+        kinds = Choices(this, kindNames, kind) { i -> kind = i; cin = if (i == 9) "" else "1"; render() }
+        panel.addView(kinds, LinearLayout.LayoutParams(-1, -2).apply { val tight = wide && !main && kind == 0; topMargin = px(if (tight) 0 else 4); bottomMargin = px(if (tight) 4 else 10) })
         if (kind == 9) panel.addView(tipPanel()) else panel.addView(rulePanel(), LinearLayout.LayoutParams(-1, 0, 1f))
         val scroller = ScrollView(this).apply { isVerticalScrollBarEnabled = false; overScrollMode = View.OVER_SCROLL_NEVER; isFillViewport = true; addView(panel) }
         val keys = Keypad(this, CONVERT_ROWS) { press(it) }.apply {
@@ -478,7 +477,7 @@ class MainActivity : Activity() {
         setPadding(px(4), px(8), px(8), px(4))
         isClickable = true
         contentDescription = "$name. Change the unit"
-        setOnClickListener { performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK); pick(which) }
+        setOnClickListener { Touch.choose(); pick(which) }
         pressable()
         tag = symbol
     }
@@ -493,13 +492,15 @@ class MainActivity : Activity() {
         val (fromName, toName) = names()
         // The turned cover is short: with the past year to fit as well, each currency and its amount share a line
         val short = wide && !main && kind == 0
+        // On the upright cover too, where the converters now stand in two rows above
+        val shared = !main && kind == 0
         fun amount(button: View, value: TextView) {
             value.apply { gravity = Gravity.END or Gravity.CENTER_VERTICAL; maxLines = 1; setAutoSizeTextTypeUniformWithConfiguration(18, if (short) 32 else 40, 1, TypedValue.COMPLEX_UNIT_SP) }
-            if (short) addView(row().apply {
+            if (shared) addView(row().apply {
                 gravity = Gravity.CENTER_VERTICAL
                 addView(button, LinearLayout.LayoutParams(-2, -1))
                 addView(value, LinearLayout.LayoutParams(0, -1, 1f))
-            }, LinearLayout.LayoutParams(-1, px(44)))
+            }, LinearLayout.LayoutParams(-1, px(if (short) 44 else 54)))
             else { addView(button); addView(value, LinearLayout.LayoutParams(-1, px(54))) }
         }
         fromValue = text("", 40f, Kit.INK, 350)
@@ -623,7 +624,7 @@ class MainActivity : Activity() {
                 val now = unitIndex(which, k)
                 k.units.forEachIndexed { i, u ->
                     card.row(Row(this, u.name, u.symbol, if (i == now) text("✓", 16f, Kit.CHAMPAGNE, 500) else null) {
-                        prefs.edit().putInt("${k.name}.$which", i).apply(); sheet.dismiss(); render()
+                        prefs.edit().putInt("${k.name}.$which", i).apply(); Touch.choose(); sheet.dismiss(); render()
                     })
                 }
                 sheet.body.addView(card)
@@ -649,7 +650,7 @@ class MainActivity : Activity() {
         tipOut = answers
         if (short) addView(answers)
         if (!short) addView(eyebrow("Tip"), LinearLayout.LayoutParams(-2, -2).apply { topMargin = px(8) })
-        addView(Chips(this@MainActivity, tipChoices.map { "$it%" }, tipChoices.indexOf(tipPercent).coerceAtLeast(0)) { i -> tipPercent = tipChoices[i]; refreshTip() },
+        addView(Choices(this@MainActivity, tipChoices.map { "$it%" }, tipChoices.indexOf(tipPercent).coerceAtLeast(0)) { i -> tipPercent = tipChoices[i]; refreshTip() },
             LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(if (short) 8 else 6) })
         addView(row().apply {
             gravity = Gravity.CENTER_VERTICAL
@@ -660,8 +661,9 @@ class MainActivity : Activity() {
                 gravity = Gravity.CENTER; contentDescription = say; isClickable = true
                 background = rounded(0, px(22).toFloat(), Kit.HAIRLINE, px(1))
                 setOnClickListener {
+                    val was = people
                     people = (people + d).coerceIn(1, 99); n.text = "$people"; n.contentDescription = "$people people"
-                    performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK); refreshTip()
+                    if (people == was) Touch.refuse() else Touch.choose(); refreshTip()
                 }
             }
             addView(step("−", -1, "One fewer"), LinearLayout.LayoutParams(px(44), px(44)))
@@ -724,7 +726,13 @@ class MainActivity : Activity() {
                 row(Row(this@MainActivity, "Clear the history", "${lines.size} line${if (lines.size == 1) "" else "s"}") {
                     lines.clear(); store.save(lines); tape?.show(lines); sheet.dismiss()
                 })
-            }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(8) })
+            }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(8); bottomMargin = px(16) })
+            b.addView(eyebrow("Feel"))
+            b.addView(Segmented(this, Touch.Strength.values().map { it.label }, Touch.strength.ordinal) { i ->
+                Touch.set(this, Touch.Strength.values()[i]); Touch.sample()
+            }, LinearLayout.LayoutParams(-1, px(48)).apply { topMargin = px(8) })
+            b.addView(text(if (Touch.silenced(this)) "Touch vibration is switched off on this phone, so Abaco is silent too. Turn it on in the phone's Sounds and vibration settings."
+                else "How firmly the keys, the slide rule and the history line answer. The phone's own touch vibration strength applies on top.", 13f, Kit.MUTED).apply { setPadding(px(4), px(8), px(4), 0) })
         }
     }
 
@@ -757,8 +765,8 @@ class MainActivity : Activity() {
             fun box(v: View?): String? = v?.takeIf { it.height > 0 && it.isShown }?.let { val p = IntArray(2); it.getLocationInWindow(p); "[${p[0]}, ${p[1]}, ${p[0] + it.width}, ${p[1] + it.height}]" }
             val parts = when {
                 mode == Mode.CALC -> mapOf("sum" to sum, "answer" to answer, "keys" to pad, "memory" to memKeys, "tape" to tape)
-                kind == 9 -> mapOf("from" to fromValue, "tip" to tipOut, "keys" to pad)
-                else -> mapOf("from" to fromValue, "to" to toValue, "rule" to rule, "past" to past, "keys" to pad)
+                kind == 9 -> mapOf("from" to fromValue, "tip" to tipOut, "kinds" to kinds, "keys" to pad)
+                else -> mapOf("from" to fromValue, "to" to toValue, "rule" to rule, "past" to past, "kinds" to kinds, "keys" to pad)
             }
             val inset = root.rootWindowInsets?.getInsets(WindowInsets.Type.systemBars())
             val o = IntArray(2).also { root.getLocationInWindow(it) }

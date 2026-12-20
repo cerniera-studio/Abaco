@@ -24,6 +24,7 @@ shot calc-memory
 
 # The settings sheet
 tap_text "Settings"; sleep 2; shot settings
+adb shell input swipe 160 500 160 100 300; sleep 2; shot settings-feel
 adb shell input keyevent KEYCODE_BACK; sleep 1
 
 # The converter: Currency, Area, Length, Temperature, Tip
@@ -34,6 +35,10 @@ start --es open convert --ei kind 2
 box=$(adb shell run-as $PKG cat files/layout.json | python3 -c "import sys,json;l,t,r,b=json.load(sys.stdin)['parts']['rule'];print(int(l+(r-l)*0.8),int(r-(r-l)*0.8),(t+b)//2)")
 set -- $box
 adb shell input swipe $1 $3 $2 $3 700; sleep 2; shot convert-dragged
+# Every mark is felt: the drag above must have played many strokes, not one or two
+adb shell dumpsys vibrator_manager > vibrator.txt 2>&1
+felt=$(grep -c "com.cerniera.abaco" vibrator.txt); echo "::notice::Abaco's strokes in the vibrator's record: $felt"
+[ "$felt" -ge 6 ] || echo "::error::the slide rule was hardly felt ($felt strokes)" | tee -a shapes.txt
 tap_text "Inches"; sleep 2; shot convert-units
 adb shell input keyevent KEYCODE_BACK; sleep 1
 
