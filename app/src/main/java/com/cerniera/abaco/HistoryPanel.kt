@@ -62,14 +62,14 @@ class HistoryPanel(ctx: Context, private val from: String, private val to: Strin
             if (short) {
                 addView(LinearLayout(context).apply {
                     orientation = HORIZONTAL; gravity = Gravity.CENTER
-                    addView(name, LayoutParams(-2, -1)); addView(move, LayoutParams(-2, -1).apply { marginStart = context.px(5) })
+                    addView(name, LayoutParams(-2, -1)); addView(move, LayoutParams(-2, -1).apply { marginStart = context.px(if (snug) 3 else 5) })
                 }, LayoutParams(-1, context.px(18)))
                 addView(value, LayoutParams(-1, context.px(22)))
             } else {
                 addView(name, LayoutParams(-1, context.px(16))); addView(value, LayoutParams(-1, context.px(20))); addView(move, LayoutParams(-1, context.px(16)))
             }
             value.setAutoSizeTextTypeUniformWithConfiguration(9, 15, 1, TypedValue.COMPLEX_UNIT_SP)
-            if (!short) name.setAutoSizeTextTypeUniformWithConfiguration(9, 12, 1, TypedValue.COMPLEX_UNIT_SP) else { name.textSize = 11.5f; move.textSize = 11.5f }
+            if (!short) name.setAutoSizeTextTypeUniformWithConfiguration(9, 12, 1, TypedValue.COMPLEX_UNIT_SP) else { name.textSize = if (snug) 10f else 11.5f; move.textSize = if (snug) 10f else 11.5f }
             isClickable = true
             setOnClickListener {
                 if (series?.start(p) == null) return@setOnClickListener

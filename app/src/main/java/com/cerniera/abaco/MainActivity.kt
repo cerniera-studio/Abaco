@@ -495,20 +495,20 @@ class MainActivity : Activity() {
         // On the upright cover too, where the converters now stand in two rows above
         val shared = !main && kind == 0
         // A cover shorter than the Fold's (an S22 Ultra) gives up a little everywhere, so the past still fits
-        val snug = !wide && kind == 0 && resources.configuration.screenHeightDp < 860
+        val snug = !main && kind == 0 && resources.configuration.screenHeightDp < (if (wide) 400 else 860)
         fun amount(button: View, value: TextView) {
             value.apply { gravity = Gravity.END or Gravity.CENTER_VERTICAL; maxLines = 1; setAutoSizeTextTypeUniformWithConfiguration(18, if (short) 32 else 40, 1, TypedValue.COMPLEX_UNIT_SP) }
             if (shared) addView(row().apply {
                 gravity = Gravity.CENTER_VERTICAL
                 addView(button, LinearLayout.LayoutParams(-2, -1))
                 addView(value, LinearLayout.LayoutParams(0, -1, 1f))
-            }, LinearLayout.LayoutParams(-1, px(if (short) 44 else if (snug) 48 else 54)))
+            }, LinearLayout.LayoutParams(-1, px(if (short) (if (snug) 42 else 44) else if (snug) 48 else 54)))
             else { addView(button); addView(value, LinearLayout.LayoutParams(-1, px(54))) }
         }
         fromValue = text("", 40f, Kit.INK, 350)
         amount(unitButton(fromName.first, fromName.second, "from"), fromValue!!)
         rule = SlideRule(this@MainActivity) { v -> cin = Entry.plain(BigDecimal(v).round(java.math.MathContext(12))); refreshConvert(fromRule = true) }
-        addView(rule, LinearLayout.LayoutParams(-1, px(if (wide && !main) 78 else if (snug) 86 else 104)).apply { topMargin = px(if (short) 0 else 6); bottomMargin = px(if (short) 0 else 6) })
+        addView(rule, LinearLayout.LayoutParams(-1, px(if (wide && !main) (if (snug) 62 else 78) else if (snug) 86 else 104)).apply { topMargin = px(if (short) 0 else 6); bottomMargin = px(if (short) 0 else 6) })
         toValue = text("", 40f, Kit.INK, 450)
         amount(unitButton(toName.first, toName.second, "to"), toValue!!)
         if (kind == 0) table?.let { t ->
