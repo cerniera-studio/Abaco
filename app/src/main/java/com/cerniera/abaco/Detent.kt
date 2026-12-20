@@ -33,11 +33,13 @@ object Detent {
 object Grid {
     data class Plan(val columns: Int, val rows: Int, /** How far the type must shrink to fit, 1 for not at all. */ val shrink: Float)
 
-    /** [text] are the names' widths, [pad] the least room each side of a name, [gap] between pills. */
-    fun plan(text: List<Float>, width: Float, pad: Float, gap: Float): Plan {
+    /** [text] are the names' widths, [pad] the least room each side of a name, [gap] between
+     * pills. In a [low] window height is scarcer than type, so one row may draw its names in to fit. */
+    fun plan(text: List<Float>, width: Float, pad: Float, gap: Float, low: Boolean = false): Plan {
         val n = text.size
         if (n == 0) return Plan(1, 1, 1f)
-        if (text.sumOf { (it + pad * 2).toDouble() } + gap * (n - 1) <= width) return Plan(n, 1, 1f)
+        val one = (width - gap * (n - 1) - pad * 2 * n) / text.sum()
+        if (one >= 1f || (low && one >= 0.78f)) return Plan(n, 1, min(1f, one))
         val widest = text.max()
         // Two rows before anything else, with the type drawn in a little if it must be; three only
         // where that would leave it too small to read

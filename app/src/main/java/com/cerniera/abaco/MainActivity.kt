@@ -437,7 +437,7 @@ class MainActivity : Activity() {
 
     private fun convertLayout(): View {
         val panel = column()
-        kinds = Choices(this, kindNames, kind) { i -> kind = i; cin = if (i == 9) "" else "1"; render() }
+        kinds = Choices(this, kindNames, kind, wide && !main) { i -> kind = i; cin = if (i == 9) "" else "1"; render() }
         panel.addView(kinds, LinearLayout.LayoutParams(-1, -2).apply { val tight = wide && !main && kind == 0; topMargin = px(if (tight) 0 else 4); bottomMargin = px(if (tight) 4 else 10) })
         if (kind == 9) panel.addView(tipPanel()) else panel.addView(rulePanel(), LinearLayout.LayoutParams(-1, 0, 1f))
         val scroller = ScrollView(this).apply { isVerticalScrollBarEnabled = false; overScrollMode = View.OVER_SCROLL_NEVER; isFillViewport = true; addView(panel) }
@@ -650,7 +650,7 @@ class MainActivity : Activity() {
         tipOut = answers
         if (short) addView(answers)
         if (!short) addView(eyebrow("Tip"), LinearLayout.LayoutParams(-2, -2).apply { topMargin = px(8) })
-        addView(Choices(this@MainActivity, tipChoices.map { "$it%" }, tipChoices.indexOf(tipPercent).coerceAtLeast(0)) { i -> tipPercent = tipChoices[i]; refreshTip() },
+        addView(Choices(this@MainActivity, tipChoices.map { "$it%" }, tipChoices.indexOf(tipPercent).coerceAtLeast(0), wide && !main) { i -> tipPercent = tipChoices[i]; refreshTip() },
             LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(if (short) 8 else 6) })
         addView(row().apply {
             gravity = Gravity.CENTER_VERTICAL

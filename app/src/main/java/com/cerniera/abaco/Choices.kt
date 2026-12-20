@@ -19,7 +19,7 @@ import com.cerniera.kit.text
  * cover. The names share one size, drawn in together if a narrow window needs it.
  */
 @SuppressLint("ViewConstructor")
-class Choices(ctx: Context, options: List<String>, private var index: Int, private val picked: (Int) -> Unit) : ViewGroup(ctx) {
+class Choices(ctx: Context, options: List<String>, private var index: Int, private val low: Boolean, private val picked: (Int) -> Unit) : ViewGroup(ctx) {
     private val size = 14f
     private val gap = ctx.px(6)
     private val tall = ctx.px(40)
@@ -55,13 +55,13 @@ class Choices(ctx: Context, options: List<String>, private var index: Int, priva
             return (i % plan.columns) * (each + gap) to each
         }
         // One row: each name takes its own width and an equal share of what is left over
-        val share = (w - gap * (childCount - 1f) - widths.sum()) / childCount
-        return (0 until i).fold(0f) { x, k -> x + widths[k] + share + gap } to widths[i] + share
+        val share = (w - gap * (childCount - 1f) - widths.sum() * plan.shrink) / childCount
+        return (0 until i).fold(0f) { x, k -> x + widths[k] * plan.shrink + share + gap } to widths[i] * plan.shrink + share
     }
 
     override fun onMeasure(wSpec: Int, hSpec: Int) {
         val w = MeasureSpec.getSize(wSpec)
-        plan = Grid.plan(widths, w.toFloat(), context.px(5).toFloat(), gap.toFloat())
+        plan = Grid.plan(widths, w.toFloat(), context.px(4).toFloat(), gap.toFloat(), low)
         for (i in 0 until childCount) {
             val c = getChildAt(i) as TextView
             c.setTextSize(TypedValue.COMPLEX_UNIT_PX, paint.textSize * plan.shrink)

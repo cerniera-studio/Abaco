@@ -23,10 +23,12 @@ class DetentTest {
     private val names = listOf(45f, 23f, 33f, 61f, 36f, 30f, 28f, 36f, 30f, 18f)
 
     @Test fun tenConvertersAreAlwaysInView() {
-        assertEquals(Grid.Plan(10, 1, 1f), Grid.plan(names, 490f, 5f, 6f))   // the turned cover
-        assertEquals(Grid.Plan(5, 2, 1f), Grid.plan(names, 395f, 5f, 6f))    // the Fold's cover
-        val s22 = Grid.plan(names, 368f, 5f, 6f)
+        assertEquals(Grid.Plan(10, 1, 1f), Grid.plan(names, 490f, 4f, 6f))   // the turned cover
+        assertEquals(Grid.Plan(5, 2, 1f), Grid.plan(names, 395f, 4f, 6f))    // the Fold's cover
+        // An S22 Ultra turned: narrower, and shorter still, so the names draw in and stay on one row
+        Grid.plan(names, 425f, 4f, 6f, low = true).let { assertEquals(1, it.rows); assertTrue(it.shrink > 0.8f) }
+        val s22 = Grid.plan(names, 368f, 4f, 6f)
         assertEquals(5, s22.columns); assertTrue(s22.shrink > 0.9f)
-        for (w in 150..900) Grid.plan(names, w.toFloat(), 5f, 6f).let { assertTrue(it.columns * it.rows >= 10 && it.shrink in 0.5f..1f) }
+        for (w in 150..900) Grid.plan(names, w.toFloat(), 4f, 6f).let { assertTrue(it.columns * it.rows >= 10 && it.shrink in 0.5f..1f) }
     }
 }

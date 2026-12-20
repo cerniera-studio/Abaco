@@ -56,6 +56,12 @@ adb shell input keyevent KEYCODE_ENTER; sleep 3; shot currency-picked
 start --es open convert --ei kind 0 --es pair JMD,BTC --es type "C1"; sleep 5; shot currency-small
 start --es open convert --ei kind 0 --es pair JPY,GBP --es type "C5000"; sleep 5; tap_text "6 months"; sleep 2; shot currency-yen
 
+# His other phone, an S22 Ultra: 384 dp wide at its default size
+adb shell wm size 768x1640; adb shell wm density 320; sleep 3
+start --es open convert --ei kind 0 --es pair GBP,JMD --es type "C1009"; sleep 4; shot s22
+adb shell settings put system user_rotation 1; sleep 4; shot s22-turned
+adb shell settings put system user_rotation 0; sleep 2
+
 bash tools/shapes.sh
 
 # The search on the turned cover, with the keyboard up
