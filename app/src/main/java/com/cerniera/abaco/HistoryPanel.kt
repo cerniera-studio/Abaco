@@ -35,7 +35,7 @@ import kotlin.math.roundToInt
  * slide rule.
  */
 @SuppressLint("ViewConstructor")
-class HistoryPanel(ctx: Context, private val from: String, private val to: String, private val short: Boolean, snug: Boolean, dated: String,
+class HistoryPanel(ctx: Context, private val from: String, private val to: String, private val short: Boolean, private val snug: Boolean, dated: String,
                    private var period: Period, private val chosen: (Period) -> Unit, private val retry: () -> Unit) : LinearLayout(ctx) {
 
     private val head = ctx.text("", 13f, Kit.MUTED, 400).apply { isSingleLine = true }
