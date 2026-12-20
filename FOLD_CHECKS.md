@@ -21,6 +21,9 @@ Things the emulator can't show, checked by hand on the Galaxy Z Fold 8 Ultra. Of
 
 - [ ] Currency rates load on first open with a connection, and still work in flight mode
 - [ ] The slide rule drags smoothly and lands on readable numbers
+- [ ] GBP to JMD in the tens of thousands: no number touches another, or a currency's name
+- [ ] Search finds a currency by name, code or country, with the keyboard up, on both screens both ways round
+- [ ] Day, Week, Month, 6 months and Year each draw their line; a finger along it reads any day, with a tick per day
 - [ ] Use sends the converted answer to the calculator
 
 ## Elsewhere

@@ -273,6 +273,21 @@ object Fmt {
     /** Money: two places, grouped. */
     fun money(v: BigDecimal): String = group(v.setScale(2, RoundingMode.HALF_UP).toPlainString())
 
+    /**
+     * An amount of currency: two places, but never "0.00" for something that isn't nothing. Under
+     * one, four figures are kept, so a yen in pounds or a pound in bitcoin can be read.
+     */
+    fun currency(v: BigDecimal): String = small(v, 2)
+
+    /** A rate: four figures at least, so a small move shows; two places once it reaches the hundreds. */
+    fun rate(v: BigDecimal): String = small(v, if (v.abs() >= BigDecimal(100)) 2 else 4)
+
+    private fun small(v: BigDecimal, places: Int): String {
+        if (v.signum() == 0 || v.abs() >= BigDecimal.ONE) return group(v.setScale(places, RoundingMode.HALF_UP).toPlainString())
+        val r = v.round(MathContext(4)).stripTrailingZeros()
+        return group(r.setScale(maxOf(2, r.scale())).toPlainString())
+    }
+
     /** Adds thousands separators to the whole part of a plain number, keeping its sign and decimals. */
     fun group(plain: String): String {
         val neg = plain.startsWith("-")

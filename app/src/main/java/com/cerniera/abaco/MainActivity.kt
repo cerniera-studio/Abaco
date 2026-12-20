@@ -83,6 +83,7 @@ class MainActivity : Activity() {
     private var toValue: TextView? = null
     private var rule: SlideRule? = null
     private var tipOut: LinearLayout? = null
+    private var past: HistoryPanel? = null
 
     // Concentrato: how fast the keys are going
     private var lastKeyAt = 0L
@@ -122,12 +123,14 @@ class MainActivity : Activity() {
             "calc" -> mode = Mode.CALC
         }
         i?.getIntExtra("kind", -1)?.takeIf { it in 0..9 }?.let { kind = it }
+        // --es pair GBP,JMD
+        i?.getStringExtra("pair")?.split(",")?.takeIf { it.size == 2 }?.let { prefs.edit().putString("cur.from", it[0]).putString("cur.to", it[1]).apply() }
         // ASCII stands in for the signs, as a shell types them: x times, / divide, - minus;
-        // P is M+, N is M−, R is MR, Z is MC
+        // P is M+, N is M−, R is MR, Z is MC, ~ is ±
         i?.getStringExtra("type")?.let { t ->
             entry.clear()
             t.forEach { c ->
-                press(when (c) { 'x', '*' -> "×"; '/' -> "÷"; '-' -> "−"; 'P' -> "M+"; 'N' -> "M−"; 'R' -> "MR"; 'Z' -> "MC"; else -> c.toString() }, quiet = true)
+                press(when (c) { 'x', '*' -> "×"; '/' -> "÷"; '-' -> "−"; 'P' -> "M+"; 'N' -> "M−"; 'R' -> "MR"; 'Z' -> "MC"; '~' -> "±"; else -> c.toString() }, quiet = true)
             }
         }
     }
@@ -148,6 +151,10 @@ class MainActivity : Activity() {
     override fun onConfigurationChanged(c: Configuration) {
         super.onConfigurationChanged(c)
         Kit.follow(this)
+        // Only a change the layout depends on rebuilds it. The system also calls here when its
+        // taskbar or navigation bar comes and goes; the views already refit themselves for that,
+        // and rebuilding would drop a drag or a loading history halfway
+        if (shape() == drawn) return
         host.setBackgroundColor(Kit.GROUND)
         render()
     }
@@ -160,9 +167,14 @@ class MainActivity : Activity() {
 
     // ---- Layout -------------------------------------------------------------------------------
 
+    /** Everything the choice of layout, its sizes and its colours come from. */
+    private fun shape() = listOf(main, wide, Kit.dark, resources.configuration.densityDpi, resources.configuration.fontScale)
+    private var drawn: List<Any> = emptyList()
+
     private fun render() {
+        drawn = shape()
         host.removeAllViews()
-        sum = null; answer = null; tape = null; pad = null; memLabel = null; memKeys = null; fromValue = null; toValue = null; rule = null; tipOut = null
+        sum = null; answer = null; tape = null; pad = null; memLabel = null; memKeys = null; fromValue = null; toValue = null; rule = null; tipOut = null; past = null
         val content = if (mode == Mode.CALC) calcLayout() else convertLayout()
         content.setOnApplyWindowInsetsListener { v, i ->
             val b = i.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
@@ -427,8 +439,8 @@ class MainActivity : Activity() {
         val panel = column()
         panel.addView(Chips(this, kindNames, kind) { i -> kind = i; cin = if (i == 9) "" else "1"; render() }.apply {
             post { (getChildAt(0) as? ViewGroup)?.getChildAt(kind)?.let { c -> scrollTo((c.left - px(16)).coerceAtLeast(0), 0) } }
-        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(4); bottomMargin = px(10) })
-        if (kind == 9) panel.addView(tipPanel()) else panel.addView(rulePanel())
+        }, LinearLayout.LayoutParams(-1, -2).apply { val tight = wide && !main && kind == 0; topMargin = px(if (tight) 0 else 4); bottomMargin = px(if (tight) 4 else 10) })
+        if (kind == 9) panel.addView(tipPanel()) else panel.addView(rulePanel(), LinearLayout.LayoutParams(-1, 0, 1f))
         val scroller = ScrollView(this).apply { isVerticalScrollBarEnabled = false; overScrollMode = View.OVER_SCROLL_NEVER; isFillViewport = true; addView(panel) }
         val keys = Keypad(this, CONVERT_ROWS) { press(it) }.apply {
             label = { id -> if (id == "use") "Use" else id }
@@ -479,17 +491,45 @@ class MainActivity : Activity() {
             return@apply
         }
         val (fromName, toName) = names()
-        addView(unitButton(fromName.first, fromName.second, "from"))
-        fromValue = text("", 40f, Kit.INK, 350).apply { gravity = Gravity.END; isSingleLine = true; setAutoSizeTextTypeUniformWithConfiguration(20, 40, 1, TypedValue.COMPLEX_UNIT_SP) }
-        addView(fromValue, LinearLayout.LayoutParams(-1, px(54)))
-        rule = SlideRule(this@MainActivity) { v -> cin = Entry.plain(BigDecimal(v).round(java.math.MathContext(12))); refreshConvert(fromRule = true) }
-        addView(rule, LinearLayout.LayoutParams(-1, px(if (wide && !main) 78 else 104)).apply { topMargin = px(6); bottomMargin = px(6) })
-        addView(unitButton(toName.first, toName.second, "to"))
-        toValue = text("", 40f, Kit.INK, 450).apply { gravity = Gravity.END; isSingleLine = true; setAutoSizeTextTypeUniformWithConfiguration(20, 40, 1, TypedValue.COMPLEX_UNIT_SP) }
-        addView(toValue, LinearLayout.LayoutParams(-1, px(54)))
-        if (kind == 0) table?.let { t ->
-            addView(text("Rates of ${Rates.shortDate(t.date)} · Frankfurter", 12f, Kit.MUTED).apply { gravity = Gravity.END; setPadding(0, px(6), px(4), 0) })
+        // The turned cover is short: with the past year to fit as well, each currency and its amount share a line
+        val short = wide && !main && kind == 0
+        fun amount(button: View, value: TextView) {
+            value.apply { gravity = Gravity.END or Gravity.CENTER_VERTICAL; maxLines = 1; setAutoSizeTextTypeUniformWithConfiguration(18, if (short) 32 else 40, 1, TypedValue.COMPLEX_UNIT_SP) }
+            if (short) addView(row().apply {
+                gravity = Gravity.CENTER_VERTICAL
+                addView(button, LinearLayout.LayoutParams(-2, -1))
+                addView(value, LinearLayout.LayoutParams(0, -1, 1f))
+            }, LinearLayout.LayoutParams(-1, px(44)))
+            else { addView(button); addView(value, LinearLayout.LayoutParams(-1, px(54))) }
         }
+        fromValue = text("", 40f, Kit.INK, 350)
+        amount(unitButton(fromName.first, fromName.second, "from"), fromValue!!)
+        rule = SlideRule(this@MainActivity) { v -> cin = Entry.plain(BigDecimal(v).round(java.math.MathContext(12))); refreshConvert(fromRule = true) }
+        addView(rule, LinearLayout.LayoutParams(-1, px(if (wide && !main) 78 else 104)).apply { topMargin = px(if (short) 0 else 6); bottomMargin = px(if (short) 0 else 6) })
+        toValue = text("", 40f, Kit.INK, 450)
+        amount(unitButton(toName.first, toName.second, "to"), toValue!!)
+        if (kind == 0) table?.let { t ->
+            val dated = "Rates of ${Rates.shortDate(t.date)} · Frankfurter"
+            val alone = fromName.first == toName.first
+            if (!short || alone) addView(text(dated, 12f, Kit.MUTED).apply { gravity = Gravity.END; setPadding(0, px(if (short) 0 else 4), px(4), 0) })
+            if (!alone) {
+                val panel = HistoryPanel(this@MainActivity, fromName.first, toName.first, short, dated, period(), { p -> prefs.edit().putString("cur.period", p.name).apply() }) { loadPast() }
+                past = panel
+                addView(panel, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = px(if (short) 0 else 8) })
+                loadPast()
+            }
+        }
+    }
+
+    private fun period(): Period = Period.values().firstOrNull { it.name == prefs.getString("cur.period", null) } ?: Period.MONTH
+
+    /** The pair's past year into the panel on screen, unless the screen has moved on by then. */
+    private fun loadPast() {
+        val panel = past ?: return
+        val t = table ?: return
+        rates.history(currency("from"), currency("to"), t,
+            found = { s -> runOnUiThread { if (past === panel) panel.show(s) } },
+            failed = { runOnUiThread { if (past === panel) panel.failed() } })
     }
 
     /** (name, symbol) of the two units on show. */
@@ -526,10 +566,10 @@ class MainActivity : Activity() {
         val v = inputValue()
         val out = converted(v)
         fromValue?.text = Fmt.groupExpr(cin.ifEmpty { "0" })
-        toValue?.text = out?.let { if (kind == 0) Fmt.group(it.setScale(2, java.math.RoundingMode.HALF_UP).toPlainString()) else Fmt.show(it) } ?: "—"
+        toValue?.text = out?.let { if (kind == 0) Fmt.currency(it) else Fmt.show(it) } ?: "—"
         val (fs, ts) = names().let { it.first.second to it.second.second }
         fromValue?.contentDescription = "${fromValue?.text} $fs"; toValue?.contentDescription = "${toValue?.text} $ts"
-        if (!fromRule) rule?.let { r -> val (ratio, off) = ratioOffset(); r.set(v.toDouble(), ratio, off, fs, ts) }
+        if (!fromRule) rule?.let { r -> val (ratio, off) = ratioOffset(); r.set(v.toDouble(), ratio, off) }
     }
 
     private fun convertKey(id: String) {
@@ -564,20 +604,21 @@ class MainActivity : Activity() {
     /** Choosing a unit: a sheet of the kind's units, the current one marked. */
     private fun pick(which: String) {
         Sheet.show(this, if (which == "from") "Convert from" else "Convert to") { sheet ->
-            val card = Card(this)
             if (kind == 0) {
                 val t = table ?: return@show
                 val recent = (prefs.getString("cur.recent", "") ?: "").split(",").filter { it.isNotEmpty() }
-                val codes = (Rates.FIRST + recent + t.rates.keys.sorted()).distinct().filter { it in t.rates }
-                val now = currency(which)
-                codes.forEach { code ->
-                    card.row(Row(this, code, t.names[code], if (code == now) text("✓", 16f, Kit.CHAMPAGNE, 500) else null) {
-                        val rec = (listOf(code) + recent).distinct().take(6).joinToString(",")
-                        prefs.edit().putString("cur.$which", code).putString("cur.recent", rec).apply()
-                        sheet.dismiss(); render()
-                    })
+                val was = currency(which)
+                CurrencyPicker(this, sheet, t, Rates.FIRST + recent, was) { code ->
+                    val rec = (listOf(code) + recent).distinct().take(6).joinToString(",")
+                    val other = if (which == "from") "to" else "from"
+                    val e = prefs.edit().putString("cur.recent", rec)
+                    // Choosing the currency already on the other side means turning the pair round
+                    if (code == currency(other)) e.putString("cur.$other", was)
+                    e.putString("cur.$which", code).apply()
+                    render()
                 }
             } else {
+                val card = Card(this)
                 val k = unitKind ?: return@show
                 val now = unitIndex(which, k)
                 k.units.forEachIndexed { i, u ->
@@ -585,8 +626,8 @@ class MainActivity : Activity() {
                         prefs.edit().putInt("${k.name}.$which", i).apply(); sheet.dismiss(); render()
                     })
                 }
+                sheet.body.addView(card)
             }
-            sheet.body.addView(card)
         }
     }
 
@@ -600,7 +641,7 @@ class MainActivity : Activity() {
         val short = wide && !main
         if (!short) addView(eyebrow("Subtotal"))
         fromValue = text("", 40f, Kit.INK, 350).apply {
-            gravity = Gravity.END; isSingleLine = true; contentDescription = "Subtotal"
+            gravity = Gravity.END; maxLines = 1; contentDescription = "Subtotal"
             setAutoSizeTextTypeUniformWithConfiguration(20, if (short) 34 else 40, 1, TypedValue.COMPLEX_UNIT_SP)
         }
         addView(fromValue, LinearLayout.LayoutParams(-1, px(if (short) 44 else 54)))
@@ -640,7 +681,7 @@ class MainActivity : Activity() {
             gravity = Gravity.END
             addView(text(label, 13f, Kit.MUTED).apply { gravity = Gravity.END })
             addView(text(Fmt.money(v), if (strong) 28f else 22f, if (strong) Kit.INK else Kit.INK, if (strong) 450 else 400).apply {
-                gravity = Gravity.END; isSingleLine = true
+                gravity = Gravity.END; maxLines = 1
                 setAutoSizeTextTypeUniformWithConfiguration(14, if (strong) 28 else 22, 1, TypedValue.COMPLEX_UNIT_SP)
             }, LinearLayout.LayoutParams(-1, px(if (strong) 38 else 32)))
             contentDescription = "$label ${Fmt.money(v)}"
@@ -661,7 +702,8 @@ class MainActivity : Activity() {
             b.addView(text("Sums are worked in exact decimals, so 0.1 + 0.2 is 0.3. Percent works as on Samsung's calculator: 50 + 10% is 55. " +
                 "Finished sums move into History when you start the next one: tap a line to use its answer, hold to copy it, drag sideways to clear it. " +
                 "MC MR M+ M− keep a number in memory; M+ and M− take the answer on screen. " +
-                "Scientific keys appear on the main screen. In Convert, drag the slide rule or type; Use sends the answer to the calculator.",
+                "Scientific keys appear on the main screen. In Convert, drag the slide rule or type; Use sends the answer to the calculator. " +
+                "Under a currency's answer are its rates a day, a week, a month, six months and a year ago: tap one to draw it, and run a finger along the line to read any day.",
                 14f, Kit.MUTED).apply { setLineSpacing(0f, 1.25f); setPadding(0, px(6), 0, px(16)) })
             b.addView(eyebrow("Angles"))
             b.addView(Segmented(this, listOf("Degrees", "Radians"), if (entry.angle == Calc.Angle.DEG) 0 else 1) { i ->
@@ -672,7 +714,7 @@ class MainActivity : Activity() {
             val t = table
             val note = text("Refresh", 14f, Kit.CHAMPAGNE, 500)
             val r = Row(this, if (t != null) "Rates of ${Rates.shortDate(t.date)}" else "No rates yet",
-                "From Frankfurter (frankfurter.dev): reference rates from central banks, once each working day. Abaco's only use of the internet.", note) {
+                "From Frankfurter (frankfurter.dev): reference rates blended from central banks, refreshed once a day, and the past year of the pair on screen. Only the currency codes are sent, never your amounts. Abaco's only use of the internet.", note) {
                 note.text = "Fetching…"
                 rates.refresh { nt, err -> runOnUiThread { if (nt != null) { table = nt; note.text = "Updated" } else note.text = err ?: "Try again" } }
             }
@@ -716,12 +758,12 @@ class MainActivity : Activity() {
             val parts = when {
                 mode == Mode.CALC -> mapOf("sum" to sum, "answer" to answer, "keys" to pad, "memory" to memKeys, "tape" to tape)
                 kind == 9 -> mapOf("from" to fromValue, "tip" to tipOut, "keys" to pad)
-                else -> mapOf("from" to fromValue, "to" to toValue, "rule" to rule, "keys" to pad)
+                else -> mapOf("from" to fromValue, "to" to toValue, "rule" to rule, "past" to past, "keys" to pad)
             }
             val inset = root.rootWindowInsets?.getInsets(WindowInsets.Type.systemBars())
             val o = IntArray(2).also { root.getLocationInWindow(it) }
             val boxes = parts.mapNotNull { (k, v) -> box(v)?.let { "\"$k\": $it" } }.joinToString(", ")
-            val json = "{\"mode\": \"${if (mode == Mode.CALC) "calc" else if (kind == 9) "tip" else "convert"}\", \"density\": ${resources.displayMetrics.density}, \"wide\": $wide, \"main\": $main, \"rotation\": ${display?.rotation ?: 0}, " +
+            val json = "{\"mode\": \"${if (mode == Mode.CALC) "calc" else if (kind == 9) "tip" else if (kind == 0) "currency" else "convert"}\", \"density\": ${resources.displayMetrics.density}, \"wide\": $wide, \"main\": $main, \"rotation\": ${display?.rotation ?: 0}, " +
                 "\"origin\": [${o[0]}, ${o[1]}], \"view\": [${root.width}, ${root.height}], " +
                 "\"insets\": [${inset?.left ?: 0}, ${inset?.top ?: 0}, ${inset?.right ?: 0}, ${inset?.bottom ?: 0}], " +
                 "\"keyRow\": ${pad?.let { it.height / (if (mode == Mode.CALC) (if (main) SCI_ROWS else BASIC_ROWS).size else CONVERT_ROWS.size) } ?: 0}, \"parts\": {$boxes}}"
