@@ -11,7 +11,6 @@ import android.graphics.Path
 import android.graphics.Shader
 import android.util.TypedValue
 import android.view.Gravity
-import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
@@ -36,7 +35,7 @@ import kotlin.math.roundToInt
  * slide rule.
  */
 @SuppressLint("ViewConstructor")
-class HistoryPanel(ctx: Context, private val from: String, private val to: String, private val short: Boolean, dated: String,
+class HistoryPanel(ctx: Context, private val from: String, private val to: String, private val short: Boolean, private val snug: Boolean, dated: String,
                    private var period: Period, private val chosen: (Period) -> Unit, private val retry: () -> Unit) : LinearLayout(ctx) {
 
     private val head = ctx.text("", 13f, Kit.MUTED, 400).apply { isSingleLine = true }
@@ -63,18 +62,18 @@ class HistoryPanel(ctx: Context, private val from: String, private val to: Strin
             if (short) {
                 addView(LinearLayout(context).apply {
                     orientation = HORIZONTAL; gravity = Gravity.CENTER
-                    addView(name, LayoutParams(-2, -1)); addView(move, LayoutParams(-2, -1).apply { marginStart = context.px(5) })
+                    addView(name, LayoutParams(-2, -1)); addView(move, LayoutParams(-2, -1).apply { marginStart = context.px(if (snug) 3 else 5) })
                 }, LayoutParams(-1, context.px(18)))
                 addView(value, LayoutParams(-1, context.px(22)))
             } else {
                 addView(name, LayoutParams(-1, context.px(16))); addView(value, LayoutParams(-1, context.px(20))); addView(move, LayoutParams(-1, context.px(16)))
             }
             value.setAutoSizeTextTypeUniformWithConfiguration(9, 15, 1, TypedValue.COMPLEX_UNIT_SP)
-            if (!short) name.setAutoSizeTextTypeUniformWithConfiguration(9, 12, 1, TypedValue.COMPLEX_UNIT_SP) else { name.textSize = 11.5f; move.textSize = 11.5f }
+            if (!short) name.setAutoSizeTextTypeUniformWithConfiguration(9, 12, 1, TypedValue.COMPLEX_UNIT_SP) else { name.textSize = if (snug) 10f else 11.5f; move.textSize = if (snug) 10f else 11.5f }
             isClickable = true
             setOnClickListener {
                 if (series?.start(p) == null) return@setOnClickListener
-                performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                Touch.choose()
                 period = p; chosen(p); paint(animate = true)
             }
             pressable()
@@ -92,7 +91,7 @@ class HistoryPanel(ctx: Context, private val from: String, private val to: Strin
             addView(context.text(dated, 12f, Kit.MUTED).apply { isSingleLine = true; setPadding(context.px(8), 0, context.px(4), 0) }, LayoutParams(-2, -1))
         }, LayoutParams(-1, context.px(18)))
         else addView(head, LayoutParams(-1, context.px(18)))
-        line.minimumHeight = context.px(if (short) 36 else 78)
+        line.minimumHeight = context.px(if (short) 36 else if (snug) 44 else 78)
         addView(line, LayoutParams(-1, 0, 1f).apply { topMargin = context.px(2); bottomMargin = context.px(4) })
         val row = LinearLayout(context).apply { orientation = HORIZONTAL }
         cells.forEachIndexed { i, c -> row.addView(c, LayoutParams(0, -2, 1f).apply { if (i > 0) marginStart = context.px(4) }) }
@@ -106,7 +105,7 @@ class HistoryPanel(ctx: Context, private val from: String, private val to: Strin
         if (series != null) return
         head.text = "The past year needs a connection. Try again"
         head.setTextColor(Kit.CHAMPAGNE)
-        head.setOnClickListener { performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK); waiting(); retry() }
+        head.setOnClickListener { Touch.choose(); waiting(); retry() }
     }
 
     fun show(s: Series) {
@@ -260,11 +259,18 @@ private class HistoryLine(ctx: Context, private val touched: (Point?) -> Unit) :
         } else c.drawCircle(px(1f), py(mix(N - 1)), r * 1.2f, dot)
     }
 
+    /** Each day is a small mark; the first days of a month and of a year are firmer. */
+    private fun passed(from: Int, to: Int): Detent.Mark {
+        if (from !in pts.indices) return Detent.Mark.HALF
+        val a = pts[minOf(from, to)].date; val b = pts[maxOf(from, to)].date
+        return if (a.year != b.year || a.month != b.month) Detent.Mark.MAJOR else Detent.Mark.MINOR
+    }
+
     private fun read(x: Float) {
         if (pts.size < 2) return
         val want = ((x - side) / (width - side * 2)).coerceIn(0f, 1f)
         val i = pts.indices.minByOrNull { abs(u(it) - want) } ?: return
-        if (i != at) { at = i; performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK); touched(pts[i]); invalidate() }
+        if (i != at) { Touch.mark(passed(at, i)); at = i; touched(pts[i]); invalidate() }
     }
 
     @SuppressLint("ClickableViewAccessibility")

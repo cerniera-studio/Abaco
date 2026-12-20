@@ -5,7 +5,6 @@ import android.text.Editable
 import android.text.InputType
 import android.text.TextWatcher
 import android.view.Gravity
-import android.view.HapticFeedbackConstants
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
@@ -63,7 +62,7 @@ class CurrencyPicker(private val a: Activity, private val sheet: Sheet, private 
             contentDescription = "Clear the search"
             visibility = View.GONE
             isClickable = true
-            setOnClickListener { performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK); field.setText("") }
+            setOnClickListener { Touch.choose(); field.setText("") }
             pressable()
         }
         val box = FrameLayout(a).apply {
@@ -129,7 +128,7 @@ class CurrencyPicker(private val a: Activity, private val sheet: Sheet, private 
 
     private fun hideKeyboard() { a.getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(a.window.decorView.windowToken, 0) }
 
-    private fun take(code: String) { hideKeyboard(); sheet.dismiss(); picked(code) }
+    private fun take(code: String) { Touch.choose(); hideKeyboard(); sheet.dismiss(); picked(code) }
 
     private fun row(code: String, via: String? = null) = Row(a, code, listOfNotNull(t.names[code], via).joinToString(" · ").ifEmpty { null },
         if (code == now) a.text("✓", 16f, Kit.CHAMPAGNE, 500) else null) { take(code) }
@@ -164,7 +163,7 @@ class CurrencyPicker(private val a: Activity, private val sheet: Sheet, private 
                 setPadding(a.px(16), 0, a.px(16), 0)
                 background = rounded(Kit.RAISED, a.px(24).toFloat(), Kit.HAIRLINE, a.px(1))
                 isClickable = true
-                setOnClickListener { performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK); take(code) }
+                setOnClickListener { take(code) }
                 pressable()
             }, LinearLayout.LayoutParams(-2, a.px(48)).apply { if (i > 0) marginStart = a.px(8) })
         }

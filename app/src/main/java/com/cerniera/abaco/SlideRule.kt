@@ -5,7 +5,6 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
-import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import com.cerniera.kit.Kit
@@ -38,7 +37,7 @@ class SlideRule(ctx: Context, private val dragged: (Double) -> Unit) : View(ctx)
     private val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND }
     private val type = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; typeface = Kit.sans(ctx, 450) }
     private val hair = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeWidth = ctx.px(2).toFloat() }
-    private var downX = 0f; private var startValue = 0.0; private var lastTick = 0.0
+    private var downX = 0f; private var startValue = 0.0; private var lastTick = 0L; private var moved = false
     private var dragging = false
     /** The value the scale's spacing was chosen for: held still while dragging, so the rule doesn't zoom. */
     private var scaleBase = 1.0
@@ -81,6 +80,9 @@ class SlideRule(ctx: Context, private val dragged: (Double) -> Unit) : View(ctx)
         if (last - first > 2000) return
         val edge = if (top) y1 else y0
         val dir = if (top) -1f else 1f
+        // A low rule (a turned S22 Ultra) has shorter marks, so its numbers keep their full height
+        val low = height < context.px(70)
+        val off = context.px(if (low) 3 else 6)
         ink.color = withAlpha(Kit.MUTED, 0.6f)
         ink.strokeWidth = context.px(1).toFloat()
         c.drawLine(0f, edge, w, edge, ink)
@@ -92,13 +94,13 @@ class SlideRule(ctx: Context, private val dragged: (Double) -> Unit) : View(ctx)
             if (x < -context.px(40) || x > w + context.px(40)) continue
             val isMajor = (i % 10L) == 0L
             val isHalf = (i % 5L) == 0L
-            val len = (y1 - y0) * when { isMajor -> 0.42f; isHalf -> 0.26f; else -> 0.15f }
+            val len = (y1 - y0) * when { isMajor -> if (low) 0.3f else 0.42f; isHalf -> if (low) 0.2f else 0.26f; else -> if (low) 0.12f else 0.15f }
             ink.color = if (isMajor) Kit.INK else withAlpha(Kit.MUTED, 0.8f)
             ink.strokeWidth = context.px(if (isMajor) 1.4f else 1f).toFloat()
             c.drawLine(x, edge, x, edge + dir * len, ink)
             if (isMajor) {
                 val label = RuleScale.label(v)
-                val ty = if (top) edge - len - context.px(6) else edge + len + context.px(6) - type.ascent()
+                val ty = if (top) edge - len - off else edge + len + off - type.ascent()
                 // Never under the hairline, where the reading above already says it, nor cut by the edge
                 type.color = withAlpha(Kit.INK, RuleScale.presence(x, type.measureText(label) / 2f, w, context.px(4).toFloat()))
                 c.drawText(label, x, ty, type)
@@ -112,21 +114,25 @@ class SlideRule(ctx: Context, private val dragged: (Double) -> Unit) : View(ctx)
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 parent?.requestDisallowInterceptTouchEvent(true)
-                settle?.cancel(); downX = e.x; startValue = value; lastTick = value; dragging = true
+                settle?.cancel(); downX = e.x; startValue = value; dragging = true; moved = false
+                lastTick = (value / (major(upp, scaleBase) / 10)).roundToLong()
             }
             MotionEvent.ACTION_MOVE -> {
                 val raw = startValue - (e.x - downX) * upp
                 // Rounded to the minor tick, so a drag lands on readable numbers
                 val step = major(upp, scaleBase) / 10
-                val v = (raw / step).roundToLong() * step
+                val tick = (raw / step).roundToLong()
+                val v = tick * step
                 lag = (lag + (v - value)) * 0.82
-                if (abs(v - lastTick) >= step * 10) { performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK); lastTick = v }
+                // Every mark is felt as it passes the hairline: the small ones, the halves, the numbers, zero
+                if (tick != lastTick) { Touch.mark(Detent.crossed(lastTick, tick)); lastTick = tick; moved = true }
                 value = v
                 dragged(v)
                 invalidate()
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 dragging = false
+                if (moved) Touch.rest()
                 settle = ValueAnimator.ofFloat(1f, 0f).apply {
                     val from = lag
                     duration = Kit.GLIDE; interpolator = Kit.ease

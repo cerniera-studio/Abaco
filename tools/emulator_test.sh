@@ -24,6 +24,7 @@ shot calc-memory
 
 # The settings sheet
 tap_text "Settings"; sleep 2; shot settings
+adb shell input swipe 160 500 160 100 300; sleep 2; shot settings-feel
 adb shell input keyevent KEYCODE_BACK; sleep 1
 
 # The converter: Currency, Area, Length, Temperature, Tip
@@ -50,6 +51,23 @@ tap_text "Search name, code or country"; sleep 2; adb shell input text "jam"; sl
 adb shell input keyevent KEYCODE_ENTER; sleep 3; shot currency-picked
 start --es open convert --ei kind 0 --es pair JMD,BTC --es type "C1"; sleep 5; shot currency-small
 start --es open convert --ei kind 0 --es pair JPY,GBP --es type "C5000"; sleep 5; tap_text "6 months"; sleep 2; shot currency-yen
+
+# Every mark is felt: one drag along the rule must play many strokes, each as Abaco composed it
+start --es open convert --ei kind 0 --es pair GBP,JMD --es type "C1009"; sleep 3
+box=$(adb shell run-as $PKG cat files/layout.json | python3 -c "import sys,json;l,t,r,b=json.load(sys.stdin)['parts']['rule'];print(int(l+(r-l)*0.8),int(r-(r-l)*0.8),(t+b)//2)")
+set -- $box
+before=$(adb shell dumpsys vibrator_manager | grep -c "$PKG")
+adb shell input swipe $1 $3 $2 $3 1500; sleep 1
+adb shell dumpsys vibrator_manager > vibrator.txt 2>&1
+felt=$(grep -c "$PKG" vibrator.txt); echo "::notice::Abaco's strokes on record: $before before the drag, $felt after"
+grep "$PKG" vibrator.txt | tail -4 | cut -c1-420
+[ "$felt" -ge 10 ] || echo "::error::the slide rule was hardly felt ($felt strokes)" | tee -a shapes.txt
+
+# His other phone, an S22 Ultra: 384 dp wide at its default size
+adb shell wm size 768x1640; adb shell wm density 320; sleep 3
+start --es open convert --ei kind 0 --es pair GBP,JMD --es type "C1009"; sleep 4; shot s22
+adb shell settings put system accelerometer_rotation 0; adb shell settings put system user_rotation 1; sleep 5; shot s22-turned
+adb shell settings put system user_rotation 0; sleep 2
 
 bash tools/shapes.sh
 
