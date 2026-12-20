@@ -37,7 +37,24 @@ adb shell input swipe $1 $3 $2 $3 700; sleep 2; shot convert-dragged
 tap_text "Inches"; sleep 2; shot convert-units
 adb shell input keyevent KEYCODE_BACK; sleep 1
 
+# Currency: the pair and amount in Mechack's screenshots, its past year, and finding a currency
+start --es open convert --ei kind 0 --es pair GBP,JMD --es type "C18000~"; sleep 5; shot currency
+tap_text "Year"; sleep 2; shot currency-year
+box=$(adb shell run-as $PKG cat files/layout.json | python3 -c "import sys,json;l,t,r,b=json.load(sys.stdin)['parts']['past'];print((l+r)//2,t+(b-t)//3,int(l+(r-l)*0.7))")
+set -- $box
+(adb shell input swipe $1 $2 $3 $2 3500 &) ; sleep 2; shot currency-touch; sleep 3
+tap_text "GBP"; sleep 2; shot currency-list
+tap_text "Search by currency, code or country"; sleep 2; adb shell input text "jam"; sleep 2; shot currency-search
+adb shell input keyevent KEYCODE_ENTER; sleep 3; shot currency-picked
+start --es open convert --ei kind 0 --es pair JMD,BTC --es type "C1"; sleep 5; shot currency-small
+
 bash tools/shapes.sh
+
+# The search on the turned cover, with the keyboard up
+adb shell wm density 320; adb shell wm size 823x1920; adb shell settings put system user_rotation 1; sleep 3
+start --es open convert --ei kind 0 --es pair GBP,JMD --es type "C18000"; sleep 4
+tap_text "GBP"; sleep 2; tap_text "Search by currency, code or country"; sleep 2; adb shell input text "germ"; sleep 2; shot currency-search-turned
+adb shell settings put system user_rotation 0; adb shell wm size reset; adb shell wm density reset; sleep 3
 
 start --es open calc
 adb logcat -d > app-log.txt

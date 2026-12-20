@@ -11,11 +11,8 @@ import android.view.View
 import com.cerniera.kit.Kit
 import com.cerniera.kit.px
 import com.cerniera.kit.withAlpha
-import java.math.BigDecimal
 import kotlin.math.abs
 import kotlin.math.floor
-import kotlin.math.log10
-import kotlin.math.pow
 import kotlin.math.roundToLong
 
 /**
@@ -27,13 +24,14 @@ import kotlin.math.roundToLong
  *
  * [value] is read under the hairline on the top scale; [ratio] and [offset] give the bottom:
  * bottom = value × ratio + offset (offset is for temperature only).
+ *
+ * The units aren't named on the rule: the buttons directly above and below it name them once, and
+ * the names used to sit on top of the numbers (Mechack, 19 Dec 2026).
  */
 class SlideRule(ctx: Context, private val dragged: (Double) -> Unit) : View(ctx) {
     var value = 1.0
     var ratio = 1.0
     var offset = 0.0
-    var topUnit = ""
-    var bottomUnit = ""
 
     private var lag = 0.0          // the bottom scale's lag behind the finger, in top units
     private var settle: ValueAnimator? = null
@@ -45,19 +43,16 @@ class SlideRule(ctx: Context, private val dragged: (Double) -> Unit) : View(ctx)
     /** The value the scale's spacing was chosen for: held still while dragging, so the rule doesn't zoom. */
     private var scaleBase = 1.0
 
-    fun set(v: Double, ratio: Double, offset: Double, top: String, bottom: String) {
-        value = v; this.ratio = ratio; this.offset = offset; topUnit = top; bottomUnit = bottom
+    fun set(v: Double, ratio: Double, offset: Double) {
+        value = v; this.ratio = ratio; this.offset = offset
         if (!dragging) scaleBase = v
         invalidate()
     }
 
-    /** A step of 1, 2 or 5 × 10ⁿ that puts a major tick every [px] pixels at [unitsPerPx]. */
-    private fun niceStep(unitsPerPx: Double, px: Float): Double {
-        val raw = unitsPerPx * px
-        if (raw <= 0 || raw.isNaN() || raw.isInfinite()) return 1.0
-        val p = 10.0.pow(floor(log10(raw)))
-        val m = raw / p
-        return p * when { m < 1.5 -> 1.0; m < 3.5 -> 2.0; m < 7.5 -> 5.0; else -> 10.0 }
+    /** The numbered step of a scale at [upp] units a pixel, spaced by its own labels. */
+    private fun major(upp: Double, base: Double): Double {
+        type.textSize = context.px(12).toFloat()
+        return RuleScale.major(upp, abs(base) + upp * width / 2, context.px(58).toFloat(), context.px(16).toFloat()) { type.measureText(it) }
     }
 
     private fun span(v: Double): Double = if (v == 0.0) 1.0 else abs(v) * 1.6
@@ -69,17 +64,17 @@ class SlideRule(ctx: Context, private val dragged: (Double) -> Unit) : View(ctx)
         val gap = h * 0.08f
         // The top scale spans a range a little wider than the value; the bottom matches it exactly
         val unitsPerPx = span(scaleBase) / w
-        drawScale(c, value, unitsPerPx, 0f, band, top = true)
+        drawScale(c, value, unitsPerPx, major(unitsPerPx, scaleBase), 0f, band, top = true)
         // The lower scale trails the finger a little, then settles under the hairline
         val bottomValue = (value - lag) * ratio + offset
-        drawScale(c, bottomValue, unitsPerPx * abs(ratio), band + gap, h, top = false)
+        val low = unitsPerPx * abs(ratio)
+        drawScale(c, bottomValue, low, major(low, scaleBase * ratio + offset), band + gap, h, top = false)
         hair.color = Kit.CHAMPAGNE
         c.drawLine(mid, 0f, mid, h, hair)
     }
 
-    private fun drawScale(c: Canvas, centre: Double, upp: Double, y0: Float, y1: Float, top: Boolean) {
+    private fun drawScale(c: Canvas, centre: Double, upp: Double, major: Double, y0: Float, y1: Float, top: Boolean) {
         val w = width.toFloat(); val mid = w / 2f
-        val major = niceStep(upp, context.px(84).toFloat())
         val minor = major / 10
         val first = floor((centre - mid * upp) / minor).toLong()
         val last = ((centre + (w - mid) * upp) / minor).toLong() + 1
@@ -102,18 +97,13 @@ class SlideRule(ctx: Context, private val dragged: (Double) -> Unit) : View(ctx)
             ink.strokeWidth = context.px(if (isMajor) 1.4f else 1f).toFloat()
             c.drawLine(x, edge, x, edge + dir * len, ink)
             if (isMajor) {
-                val label = Fmt.show(BigDecimal(v).round(java.math.MathContext(12)))
+                val label = RuleScale.label(v)
                 val ty = if (top) edge - len - context.px(6) else edge + len + context.px(6) - type.ascent()
-                // Labels fade near the hairline, so the reading itself is never crowded
-                type.color = withAlpha(Kit.INK, (abs(x - w / 2f) / context.px(28)).coerceIn(0.25f, 1f))
+                // Never under the hairline, where the reading above already says it, nor cut by the edge
+                type.color = withAlpha(Kit.INK, RuleScale.presence(x, type.measureText(label) / 2f, w, context.px(8).toFloat()))
                 c.drawText(label, x, ty, type)
             }
         }
-        type.color = Kit.CHAMPAGNE
-        type.textSize = context.px(11).toFloat()
-        type.textAlign = Paint.Align.LEFT
-        c.drawText(if (top) topUnit else bottomUnit, context.px(2).toFloat(), if (top) y0 - type.ascent() else y1 - context.px(4), type)
-        type.textAlign = Paint.Align.CENTER
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -127,7 +117,7 @@ class SlideRule(ctx: Context, private val dragged: (Double) -> Unit) : View(ctx)
             MotionEvent.ACTION_MOVE -> {
                 val raw = startValue - (e.x - downX) * upp
                 // Rounded to the minor tick, so a drag lands on readable numbers
-                val step = niceStep(upp, context.px(84).toFloat()) / 10
+                val step = major(upp, scaleBase) / 10
                 val v = (raw / step).roundToLong() * step
                 lag = (lag + (v - value)) * 0.82
                 if (abs(v - lastTick) >= step * 10) { performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK); lastTick = v }

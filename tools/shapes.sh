@@ -27,7 +27,7 @@ try:
 except Exception:
     print(f"::error::{name}: no layout recorded"); sys.exit(0)
 vw, vh = d["view"]; il, it, ir, ib = d["insets"]; ox, oy = d["origin"]
-need = {"calc": ("sum", "answer", "memory", "keys"), "tip": ("from", "tip", "keys")}.get(d["mode"], ("from", "to", "rule", "keys"))
+need = {"calc": ("sum", "answer", "memory", "keys"), "tip": ("from", "tip", "keys"), "currency": ("from", "to", "rule", "past", "keys")}.get(d["mode"], ("from", "to", "rule", "keys"))
 bad, seen = [], []
 for k in need:
     if k not in d["parts"]: bad.append(f"{k} not laid out"); continue
@@ -47,7 +47,7 @@ PY
 open_app() {
   adb shell run-as $PKG rm -f files/layout.json
   adb shell am force-stop $PKG
-  local k=2; local m=$1; [ "$m" = tip ] && { k=9; m=convert; }
+  local k=2; local m=$1; [ "$m" = tip ] && { k=9; m=convert; }; [ "$m" = currency ] && { k=0; m=convert; }
   adb shell am start -W -n $PKG/.MainActivity --es open "$m" --ei kind $k >/dev/null; sleep 5
 }
 
@@ -55,7 +55,7 @@ for s in "cover-portrait 823x1920 320 0" "cover-landscape 823x1920 320 1" "main-
   set -- $s
   name=$1
   shape "$2" "$3" "$4"
-  for m in calc convert tip; do
+  for m in calc convert currency tip; do
     open_app $m
     want=$([ "$4" = 0 ] && echo 0 || echo 1)
     for try in 1 2 3; do
