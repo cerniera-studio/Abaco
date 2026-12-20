@@ -86,6 +86,12 @@ class CurrencyTest {
         assertEquals(200.0, Series.cross(null, jmd).points.first().value, 0.0)
     }
 
+    @Test fun ratesAreQuotedForAnAmountThatReads() {
+        assertEquals(1L, Quote.per(202.2)); assertEquals(1L, Quote.per(1.14)); assertEquals(1L, Quote.per(0.87))
+        assertEquals(1000L, Quote.per(0.004946)); assertEquals(100L, Quote.per(0.0486)); assertEquals(10_000_000L, Quote.per(0.0000001371))
+        assertEquals(1L, Quote.per(0.0))
+    }
+
     @Test fun smallAmountsAreNeverNothing() {
         assertEquals("−3,639,420.00", Fmt.currency(BigDecimal("-3639420")))
         assertEquals("0.004946", Fmt.currency(BigDecimal("0.00494600123")))

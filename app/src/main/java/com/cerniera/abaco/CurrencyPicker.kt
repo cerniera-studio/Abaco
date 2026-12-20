@@ -38,7 +38,7 @@ class CurrencyPicker(private val a: Activity, private val sheet: Sheet, private 
     private val list = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
     private val scroll = sheet.body.parent as ScrollView
     private val panel = scroll.parent as ViewGroup
-    private val field = a.field("Search by currency, code or country")
+    private val field = a.field("Search name, code or country")
     private var first: String? = null
 
     init {

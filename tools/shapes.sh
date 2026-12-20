@@ -51,6 +51,9 @@ open_app() {
   adb shell am start -W -n $PKG/.MainActivity --es open "$m" --ei kind $k >/dev/null; sleep 5
 }
 
+# Currency in the pair and at the size that used to collide
+adb shell am force-stop $PKG; adb shell am start -W -n $PKG/.MainActivity --es open convert --ei kind 0 --es pair GBP,JMD --es type C18000~ >/dev/null; sleep 5; adb shell input keyevent KEYCODE_HOME; sleep 2
+
 for s in "cover-portrait 823x1920 320 0" "cover-landscape 823x1920 320 1" "main-portrait 1503x1568 280 0" "main-landscape 1503x1568 280 1"; do
   set -- $s
   name=$1

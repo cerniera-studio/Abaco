@@ -44,6 +44,6 @@ object RuleScale {
     fun presence(x: Float, half: Float, width: Float, soft: Float): Float {
         val clearOfHair = abs(x - width / 2f) - half
         val clearOfEdge = minOf(x - half, width - x - half)
-        return minOf(clearOfHair / soft, 1f + clearOfEdge / soft).coerceIn(0f, 1f)
+        return (minOf(clearOfHair, clearOfEdge) / soft).coerceIn(0f, 1f)
     }
 }

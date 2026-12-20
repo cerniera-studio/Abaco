@@ -36,13 +36,16 @@ import kotlin.math.roundToInt
  * slide rule.
  */
 @SuppressLint("ViewConstructor")
-class HistoryPanel(ctx: Context, private val from: String, private val to: String, private val short: Boolean,
+class HistoryPanel(ctx: Context, private val from: String, private val to: String, private val short: Boolean, dated: String,
                    private var period: Period, private val chosen: (Period) -> Unit, private val retry: () -> Unit) : LinearLayout(ctx) {
 
     private val head = ctx.text("", 13f, Kit.MUTED, 400).apply { isSingleLine = true }
     private val line = HistoryLine(ctx) { p -> touched(p) }
     private val cells = Period.values().map { Cell(it) }
     private var series: Series? = null
+    /** How much of [from] the rates are quoted for: 1, or enough to read easily. */
+    private var per = 1L
+    private val unit get() = "${Fmt.group(per.toString())} $from"
 
     private inner class Cell(val p: Period) : LinearLayout(context) {
         val name: TextView = context.text(p.label, 12f, Kit.MUTED, 500)
@@ -54,13 +57,20 @@ class HistoryPanel(ctx: Context, private val from: String, private val to: Strin
             gravity = Gravity.CENTER
             minimumHeight = context.px(48)
             setPadding(context.px(3), context.px(if (short) 3 else 7), context.px(3), context.px(if (short) 3 else 7))
-            listOf(name, value, move).forEach { v ->
-                v.gravity = Gravity.CENTER; v.isSingleLine = true
-                v.setLineSpacing(0f, 1f)
-                addView(v, LayoutParams(-1, context.px(if (v === value) 20 else 16)))
+            // One line by maxLines: a single-line view scrolls sideways, and never shrinks to fit
+            listOf(name, value, move).forEach { v -> v.gravity = Gravity.CENTER; v.maxLines = 1; v.setLineSpacing(0f, 1f) }
+            // The turned cover is short: the change sits beside the period, not beneath the rate
+            if (short) {
+                addView(LinearLayout(context).apply {
+                    orientation = HORIZONTAL; gravity = Gravity.CENTER
+                    addView(name, LayoutParams(-2, -1)); addView(move, LayoutParams(-2, -1).apply { marginStart = context.px(5) })
+                }, LayoutParams(-1, context.px(18)))
+                addView(value, LayoutParams(-1, context.px(22)))
+            } else {
+                addView(name, LayoutParams(-1, context.px(16))); addView(value, LayoutParams(-1, context.px(20))); addView(move, LayoutParams(-1, context.px(16)))
             }
             value.setAutoSizeTextTypeUniformWithConfiguration(9, 15, 1, TypedValue.COMPLEX_UNIT_SP)
-            name.setAutoSizeTextTypeUniformWithConfiguration(9, 12, 1, TypedValue.COMPLEX_UNIT_SP)
+            if (!short) name.setAutoSizeTextTypeUniformWithConfiguration(9, 12, 1, TypedValue.COMPLEX_UNIT_SP) else { name.textSize = 11.5f; move.textSize = 11.5f }
             isClickable = true
             setOnClickListener {
                 if (series?.start(p) == null) return@setOnClickListener
@@ -74,8 +84,15 @@ class HistoryPanel(ctx: Context, private val from: String, private val to: Strin
     init {
         orientation = VERTICAL
         head.setPadding(context.px(4), 0, context.px(4), 0)
-        addView(head, LayoutParams(-1, context.px(18)))
-        line.minimumHeight = context.px(if (short) 34 else 78)
+        head.ellipsize = android.text.TextUtils.TruncateAt.END
+        // The date of the rates shares the line where height is scarce
+        if (short) addView(LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            addView(head, LayoutParams(0, -1, 1f))
+            addView(context.text(dated, 12f, Kit.MUTED).apply { isSingleLine = true; setPadding(context.px(8), 0, context.px(4), 0) }, LayoutParams(-2, -1))
+        }, LayoutParams(-1, context.px(18)))
+        else addView(head, LayoutParams(-1, context.px(18)))
+        line.minimumHeight = context.px(if (short) 36 else 78)
         addView(line, LayoutParams(-1, 0, 1f).apply { topMargin = context.px(2); bottomMargin = context.px(4) })
         val row = LinearLayout(context).apply { orientation = HORIZONTAL }
         cells.forEachIndexed { i, c -> row.addView(c, LayoutParams(0, -2, 1f).apply { if (i > 0) marginStart = context.px(4) }) }
@@ -94,13 +111,14 @@ class HistoryPanel(ctx: Context, private val from: String, private val to: Strin
 
     fun show(s: Series) {
         series = s
+        per = s.latest?.let { Quote.per(it.value) } ?: 1L
         head.setOnClickListener(null); head.isClickable = false
         cells.forEach { c ->
             val a = s.start(c.p)
-            c.value.text = a?.let { rate(it.value) } ?: "—"
+            c.value.text = a?.let { quoted(it.value) } ?: "—"
             c.move.text = s.change(c.p)?.let { percent(it) } ?: ""
             c.contentDescription = if (a == null) "${c.p.words}: no record" else
-                "${c.p.words}. On ${day(a)}, 1 $from was ${rate(a.value)} $to. Change since, ${percent(s.change(c.p) ?: 0.0)}"
+                "${c.p.words}. On ${day(a)}, $unit was ${quoted(a.value)} $to. Change since, ${percent(s.change(c.p) ?: 0.0)}"
         }
         // A young currency may not have a year behind it: fall back to the longest it has
         if (s.start(period) == null) Period.values().lastOrNull { s.start(it) != null }?.let { period = it }
@@ -124,15 +142,17 @@ class HistoryPanel(ctx: Context, private val from: String, private val to: Strin
         val over = series?.over(period).orEmpty()
         head.setTextColor(Kit.MUTED)
         if (over.isEmpty()) { head.text = "No earlier rates for this pair"; return }
-        head.text = "${period.words} · low ${rate(over.minOf { it.value })}, high ${rate(over.maxOf { it.value })}"
+        head.text = "${period.words} · low ${quoted(over.minOf { it.value })}, high ${quoted(over.maxOf { it.value })}" + if (per > 1) " for $unit" else ""
         line.contentDescription = "${head.text}. Drag along it to read a day"
     }
 
     private fun touched(p: Point?) {
         if (p == null) { rest(); return }
         head.setTextColor(Kit.INK)
-        head.text = "${day(p)} · 1 $from = ${rate(p.value)} $to"
+        head.text = "${day(p)} · $unit = ${quoted(p.value)} $to"
     }
+
+    private fun quoted(v: Double) = rate(v * per)
 
     companion object {
         private val DAY = DateTimeFormatter.ofPattern("EEE d MMM yyyy", Locale.UK)

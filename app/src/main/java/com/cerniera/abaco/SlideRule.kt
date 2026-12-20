@@ -100,7 +100,7 @@ class SlideRule(ctx: Context, private val dragged: (Double) -> Unit) : View(ctx)
                 val label = RuleScale.label(v)
                 val ty = if (top) edge - len - context.px(6) else edge + len + context.px(6) - type.ascent()
                 // Never under the hairline, where the reading above already says it, nor cut by the edge
-                type.color = withAlpha(Kit.INK, RuleScale.presence(x, type.measureText(label) / 2f, w, context.px(8).toFloat()))
+                type.color = withAlpha(Kit.INK, RuleScale.presence(x, type.measureText(label) / 2f, w, context.px(4).toFloat()))
                 c.drawText(label, x, ty, type)
             }
         }

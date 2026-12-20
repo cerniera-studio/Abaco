@@ -151,6 +151,10 @@ class MainActivity : Activity() {
     override fun onConfigurationChanged(c: Configuration) {
         super.onConfigurationChanged(c)
         Kit.follow(this)
+        // Only a change the layout depends on rebuilds it. The system also calls here when its
+        // taskbar or navigation bar comes and goes; the views already refit themselves for that,
+        // and rebuilding would drop a drag or a loading history halfway
+        if (shape() == drawn) return
         host.setBackgroundColor(Kit.GROUND)
         render()
     }
@@ -163,7 +167,12 @@ class MainActivity : Activity() {
 
     // ---- Layout -------------------------------------------------------------------------------
 
+    /** Everything the choice of layout, its sizes and its colours come from. */
+    private fun shape() = listOf(main, wide, Kit.dark, resources.configuration.densityDpi, resources.configuration.fontScale)
+    private var drawn: List<Any> = emptyList()
+
     private fun render() {
+        drawn = shape()
         host.removeAllViews()
         sum = null; answer = null; tape = null; pad = null; memLabel = null; memKeys = null; fromValue = null; toValue = null; rule = null; tipOut = null; past = null
         val content = if (mode == Mode.CALC) calcLayout() else convertLayout()
@@ -430,7 +439,7 @@ class MainActivity : Activity() {
         val panel = column()
         panel.addView(Chips(this, kindNames, kind) { i -> kind = i; cin = if (i == 9) "" else "1"; render() }.apply {
             post { (getChildAt(0) as? ViewGroup)?.getChildAt(kind)?.let { c -> scrollTo((c.left - px(16)).coerceAtLeast(0), 0) } }
-        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(4); bottomMargin = px(10) })
+        }, LinearLayout.LayoutParams(-1, -2).apply { val tight = wide && !main && kind == 0; topMargin = px(if (tight) 0 else 4); bottomMargin = px(if (tight) 4 else 10) })
         if (kind == 9) panel.addView(tipPanel()) else panel.addView(rulePanel(), LinearLayout.LayoutParams(-1, 0, 1f))
         val scroller = ScrollView(this).apply { isVerticalScrollBarEnabled = false; overScrollMode = View.OVER_SCROLL_NEVER; isFillViewport = true; addView(panel) }
         val keys = Keypad(this, CONVERT_ROWS) { press(it) }.apply {
@@ -485,7 +494,7 @@ class MainActivity : Activity() {
         // The turned cover is short: with the past year to fit as well, each currency and its amount share a line
         val short = wide && !main && kind == 0
         fun amount(button: View, value: TextView) {
-            value.apply { gravity = Gravity.END or Gravity.CENTER_VERTICAL; isSingleLine = true; setAutoSizeTextTypeUniformWithConfiguration(18, if (short) 32 else 40, 1, TypedValue.COMPLEX_UNIT_SP) }
+            value.apply { gravity = Gravity.END or Gravity.CENTER_VERTICAL; maxLines = 1; setAutoSizeTextTypeUniformWithConfiguration(18, if (short) 32 else 40, 1, TypedValue.COMPLEX_UNIT_SP) }
             if (short) addView(row().apply {
                 gravity = Gravity.CENTER_VERTICAL
                 addView(button, LinearLayout.LayoutParams(-2, -1))
@@ -500,9 +509,11 @@ class MainActivity : Activity() {
         toValue = text("", 40f, Kit.INK, 450)
         amount(unitButton(toName.first, toName.second, "to"), toValue!!)
         if (kind == 0) table?.let { t ->
-            addView(text("Rates of ${Rates.shortDate(t.date)} · Frankfurter", 12f, Kit.MUTED).apply { gravity = Gravity.END; setPadding(0, px(if (short) 0 else 4), px(4), 0) })
-            if (fromName.first != toName.first) {
-                val panel = HistoryPanel(this@MainActivity, fromName.first, toName.first, short, period(), { p -> prefs.edit().putString("cur.period", p.name).apply() }) { loadPast() }
+            val dated = "Rates of ${Rates.shortDate(t.date)} · Frankfurter"
+            val alone = fromName.first == toName.first
+            if (!short || alone) addView(text(dated, 12f, Kit.MUTED).apply { gravity = Gravity.END; setPadding(0, px(if (short) 0 else 4), px(4), 0) })
+            if (!alone) {
+                val panel = HistoryPanel(this@MainActivity, fromName.first, toName.first, short, dated, period(), { p -> prefs.edit().putString("cur.period", p.name).apply() }) { loadPast() }
                 past = panel
                 addView(panel, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = px(if (short) 0 else 8) })
                 loadPast()
@@ -596,9 +607,14 @@ class MainActivity : Activity() {
             if (kind == 0) {
                 val t = table ?: return@show
                 val recent = (prefs.getString("cur.recent", "") ?: "").split(",").filter { it.isNotEmpty() }
-                CurrencyPicker(this, sheet, t, Rates.FIRST + recent, currency(which)) { code ->
+                val was = currency(which)
+                CurrencyPicker(this, sheet, t, Rates.FIRST + recent, was) { code ->
                     val rec = (listOf(code) + recent).distinct().take(6).joinToString(",")
-                    prefs.edit().putString("cur.$which", code).putString("cur.recent", rec).apply()
+                    val other = if (which == "from") "to" else "from"
+                    val e = prefs.edit().putString("cur.recent", rec)
+                    // Choosing the currency already on the other side means turning the pair round
+                    if (code == currency(other)) e.putString("cur.$other", was)
+                    e.putString("cur.$which", code).apply()
                     render()
                 }
             } else {
@@ -625,7 +641,7 @@ class MainActivity : Activity() {
         val short = wide && !main
         if (!short) addView(eyebrow("Subtotal"))
         fromValue = text("", 40f, Kit.INK, 350).apply {
-            gravity = Gravity.END; isSingleLine = true; contentDescription = "Subtotal"
+            gravity = Gravity.END; maxLines = 1; contentDescription = "Subtotal"
             setAutoSizeTextTypeUniformWithConfiguration(20, if (short) 34 else 40, 1, TypedValue.COMPLEX_UNIT_SP)
         }
         addView(fromValue, LinearLayout.LayoutParams(-1, px(if (short) 44 else 54)))
@@ -665,7 +681,7 @@ class MainActivity : Activity() {
             gravity = Gravity.END
             addView(text(label, 13f, Kit.MUTED).apply { gravity = Gravity.END })
             addView(text(Fmt.money(v), if (strong) 28f else 22f, if (strong) Kit.INK else Kit.INK, if (strong) 450 else 400).apply {
-                gravity = Gravity.END; isSingleLine = true
+                gravity = Gravity.END; maxLines = 1
                 setAutoSizeTextTypeUniformWithConfiguration(14, if (strong) 28 else 22, 1, TypedValue.COMPLEX_UNIT_SP)
             }, LinearLayout.LayoutParams(-1, px(if (strong) 38 else 32)))
             contentDescription = "$label ${Fmt.money(v)}"

@@ -6,6 +6,19 @@ import java.util.TreeMap
 /** One day's rate. */
 data class Point(val date: LocalDate, val value: Double)
 
+/**
+ * How much of a currency a rate is quoted for. One pound to the dollar reads well; one Jamaican
+ * dollar to the pound is 0.004946, so it is quoted as the banks do, for 1,000: 4.946.
+ */
+object Quote {
+    fun per(rate: Double): Long {
+        if (rate <= 0 || rate.isNaN() || rate >= 0.1) return 1
+        var n = 100L
+        while (rate * n < 1 && n < 1_000_000_000_000L) n *= 10
+        return n
+    }
+}
+
 /** How far back to look: the five Mechack asked for (19 Dec 2026). */
 enum class Period(val label: String, val words: String) {
     DAY("Day", "Previous day"), WEEK("Week", "Past week"), MONTH("Month", "Past month"),
