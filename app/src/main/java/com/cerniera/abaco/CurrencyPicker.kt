@@ -12,6 +12,7 @@ import android.view.WindowInsets
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import com.cerniera.kit.Card
@@ -22,6 +23,7 @@ import com.cerniera.kit.eyebrow
 import com.cerniera.kit.field
 import com.cerniera.kit.pressable
 import com.cerniera.kit.px
+import com.cerniera.kit.rounded
 import com.cerniera.kit.text
 
 /**
@@ -29,6 +31,9 @@ import com.cerniera.kit.text
  * scrolled, over the ones used most, the rest by code, then metals and crypto. Typing narrows the
  * list; Enter takes the first. The keyboard waits until the field is touched, since the currency
  * wanted is usually one of the first few.
+ *
+ * On the turned cover the keyboard leaves room for one line only, so there the matches stand beside
+ * the field, in a strip that slides sideways.
  */
 class CurrencyPicker(private val a: Activity, private val sheet: Sheet, private val t: Rates.Table, often: List<String>,
                      private val now: String, private val picked: (String) -> Unit) {
@@ -40,6 +45,11 @@ class CurrencyPicker(private val a: Activity, private val sheet: Sheet, private 
     private val panel = scroll.parent as ViewGroup
     private val field = a.field("Search name, code or country")
     private var first: String? = null
+    private val strip = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+    private val beside = HorizontalScrollView(a).apply {
+        isHorizontalScrollBarEnabled = false; overScrollMode = View.OVER_SCROLL_NEVER; visibility = View.GONE
+        addView(strip, FrameLayout.LayoutParams(-2, -1))
+    }
 
     init {
         field.apply {
@@ -56,14 +66,19 @@ class CurrencyPicker(private val a: Activity, private val sheet: Sheet, private 
             setOnClickListener { performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK); field.setText("") }
             pressable()
         }
-        val head = FrameLayout(a).apply {
+        val box = FrameLayout(a).apply {
+            addView(field, FrameLayout.LayoutParams(-1, -1))
+            addView(clear, FrameLayout.LayoutParams(a.px(50), -1, Gravity.END))
+        }
+        val head = LinearLayout(a).apply {
+            orientation = LinearLayout.HORIZONTAL
             setBackgroundColor(Kit.SURFACE)
             setPadding(0, 0, 0, a.px(10))
             // Over the rows, which pass beneath it
             translationZ = 1f
             outlineProvider = null
-            addView(field, FrameLayout.LayoutParams(-1, a.px(50)))
-            addView(clear, FrameLayout.LayoutParams(a.px(50), a.px(50), Gravity.END))
+            addView(box, LinearLayout.LayoutParams(0, a.px(50), 1f))
+            addView(beside, LinearLayout.LayoutParams(0, a.px(50), 1.1f).apply { marginStart = a.px(10) })
         }
         val body = sheet.body
         body.addView(head, LinearLayout.LayoutParams(-1, -2))
@@ -88,15 +103,18 @@ class CurrencyPicker(private val a: Activity, private val sheet: Sheet, private 
             val room = (panel.parent as? View)?.height?.takeIf { it > 0 } ?: return
             val full = ((room * 0.9f).toInt() - a.px(96)).coerceAtLeast(a.px(120))
             body.minimumHeight = full
-            body.setPadding(0, 0, 0, foot + ime)
-            // A short window (the turned cover): the title steps aside and the sheet rises to the top
-            val tight = ime > 0 && room < a.px(520)
+            // A short window (the turned cover): as soon as the field is touched the title steps aside,
+            // the sheet rises to the top and the matches move up beside the field
+            val tight = room < a.px(520) && (ime > 0 || field.hasFocus())
+            body.setPadding(0, 0, 0, foot + maxOf(ime, if (tight) room * 2 / 3 else 0))
+            beside.visibility = if (tight) View.VISIBLE else View.GONE
             val title = panel.getChildAt(1)
             title.visibility = if (tight) View.GONE else View.VISIBLE
             val lift = if (tight) (room - full - a.px(28) - top()).coerceAtLeast(0) else 0
             (panel.layoutParams as? FrameLayout.LayoutParams)?.let { if (it.bottomMargin != lift) { it.bottomMargin = lift; panel.layoutParams = it } }
         }
         fun refit() { fit(head.rootWindowInsets?.getInsets(WindowInsets.Type.ime())?.bottom ?: 0) }
+        field.setOnFocusChangeListener { _, _ -> head.post { refit() } }
         head.setOnApplyWindowInsetsListener { _, i -> head.post { refit() }; i }
         head.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
             private val turned = View.OnLayoutChangeListener { _, _, t, _, b, _, ot, _, ob -> if (b - t != ob - ot) head.post { refit() } }
@@ -118,7 +136,9 @@ class CurrencyPicker(private val a: Activity, private val sheet: Sheet, private 
 
     private fun show(query: String) {
         list.removeAllViews()
+        beside.scrollTo(0, 0)
         if (query.isBlank()) {
+            besides(often)
             first = null
             val rest = (t.rates.keys - often.toSet()).sorted()
             val (other, money) = rest.partition { t.kinds?.containsKey(it) == true }
@@ -127,11 +147,27 @@ class CurrencyPicker(private val a: Activity, private val sheet: Sheet, private 
         }
         val hits = search.find(query)
         first = hits.firstOrNull()?.code
+        besides(hits.take(12).map { it.code })
         if (hits.isEmpty()) {
             list.addView(a.text("Nothing called “${query.trim()}”. Try a country, or a code such as JMD.", 15f, Kit.MUTED).apply { setPadding(a.px(4), a.px(14), a.px(4), 0) })
             return
         }
         list.addView(Card(a).apply { hits.forEach { row(this@CurrencyPicker.row(it.code, it.via)) } })
+    }
+
+    private fun besides(codes: List<String>) {
+        strip.removeAllViews()
+        if (codes.isEmpty()) strip.addView(a.text("No match", 15f, Kit.MUTED).apply { setPadding(a.px(8), 0, 0, 0) })
+        codes.forEachIndexed { i, code ->
+            strip.addView(a.text(listOfNotNull(code, t.names[code]).joinToString("  "), 14f, if (code == now) Kit.CHAMPAGNE else Kit.INK, 500).apply {
+                gravity = Gravity.CENTER; isSingleLine = true
+                setPadding(a.px(16), 0, a.px(16), 0)
+                background = rounded(Kit.RAISED, a.px(24).toFloat(), Kit.HAIRLINE, a.px(1))
+                isClickable = true
+                setOnClickListener { performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK); take(code) }
+                pressable()
+            }, LinearLayout.LayoutParams(-2, a.px(48)).apply { if (i > 0) marginStart = a.px(8) })
+        }
     }
 
     private fun section(name: String, codes: List<String>, top: Boolean = true) {

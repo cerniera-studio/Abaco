@@ -714,7 +714,7 @@ class MainActivity : Activity() {
             val t = table
             val note = text("Refresh", 14f, Kit.CHAMPAGNE, 500)
             val r = Row(this, if (t != null) "Rates of ${Rates.shortDate(t.date)}" else "No rates yet",
-                "From Frankfurter (frankfurter.dev): reference rates from central banks, once each working day, and the past year of the pair on screen. Only the currency codes are sent, never your amounts. Abaco's only use of the internet.", note) {
+                "From Frankfurter (frankfurter.dev): reference rates blended from central banks, refreshed once a day, and the past year of the pair on screen. Only the currency codes are sent, never your amounts. Abaco's only use of the internet.", note) {
                 note.text = "Fetching…"
                 rates.refresh { nt, err -> runOnUiThread { if (nt != null) { table = nt; note.text = "Updated" } else note.text = err ?: "Try again" } }
             }

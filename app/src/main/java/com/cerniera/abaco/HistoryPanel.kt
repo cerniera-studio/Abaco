@@ -48,7 +48,7 @@ class HistoryPanel(ctx: Context, private val from: String, private val to: Strin
     private val unit get() = "${Fmt.group(per.toString())} $from"
 
     private inner class Cell(val p: Period) : LinearLayout(context) {
-        val name: TextView = context.text(p.label, 12f, Kit.MUTED, 500)
+        val name: TextView = context.text(if (short && p == Period.HALF) "6 mths" else p.label, 12f, Kit.MUTED, 500)
         val value: TextView = context.text("—", 15f, Kit.INK, 450)
         val move: TextView = context.text("", 12f, Kit.MUTED, 400)
 
