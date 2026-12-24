@@ -450,7 +450,7 @@ class MainActivity : Activity() {
     private fun convertLayout(): View {
         val panel = column()
         kinds = Choices(this, kindNames, kind, wide && !main) { i -> kind = i; cin = if (i == 9) "" else "1"; render() }
-        panel.addView(kinds, LinearLayout.LayoutParams(-1, -2).apply { val tight = wide && !main && kind == 0; topMargin = px((if (tight) 0 else 4) - REACH_PAD); bottomMargin = px((if (tight) 4 else 10) - REACH_PAD) })
+        panel.addView(kinds, LinearLayout.LayoutParams(-1, -2).apply { val tight = wide && !main && kind == 0; topMargin = px(if (tight) 0 else 4) - px(REACH_PAD); bottomMargin = px(if (tight) 4 else 10) - px(REACH_PAD) })
         if (kind == 9) panel.addView(tipPanel()) else panel.addView(rulePanel(), LinearLayout.LayoutParams(-1, 0, 1f))
         val scroller = ScrollView(this).apply { isVerticalScrollBarEnabled = false; overScrollMode = View.OVER_SCROLL_NEVER; isFillViewport = true; addView(panel) }
         val keys = Keypad(this, CONVERT_ROWS) { press(it) }.apply {
@@ -668,7 +668,7 @@ class MainActivity : Activity() {
         if (short) addView(answers)
         if (!short) addView(eyebrow("Tip"), LinearLayout.LayoutParams(-2, -2).apply { topMargin = px(8) })
         addView(Choices(this@MainActivity, tipChoices.map { "$it%" }, tipChoices.indexOf(tipPercent).coerceAtLeast(0), wide && !main) { i -> tipPercent = tipChoices[i]; refreshTip() },
-            LinearLayout.LayoutParams(-1, -2).apply { topMargin = px((if (short) 8 else 6) - REACH_PAD); bottomMargin = px(-REACH_PAD) })
+            LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(if (short) 8 else 6) - px(REACH_PAD); bottomMargin = -px(REACH_PAD) })
         addView(row().apply {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(0, px(if (short) 6 else 10), 0, 0)
@@ -684,9 +684,9 @@ class MainActivity : Activity() {
                     if (people == was) Touch.refuse() else Touch.choose(); refreshTip()
                 }
             }
-            addView(step("−", -1, "One fewer"), LinearLayout.LayoutParams(px(48), px(48)).apply { setMargins(px(-2), px(-2), px(-2), px(-2)) })
+            addView(step("−", -1, "One fewer"), LinearLayout.LayoutParams(px(44) + 2 * px(2), px(44) + 2 * px(2)).apply { setMargins(-px(2), -px(2), -px(2), -px(2)) })
             addView(n, LinearLayout.LayoutParams(px(48), -2))
-            addView(step("+", 1, "One more"), LinearLayout.LayoutParams(px(48), px(48)).apply { setMargins(px(-2), px(-2), px(-2), px(-2)) })
+            addView(step("+", 1, "One more"), LinearLayout.LayoutParams(px(44) + 2 * px(2), px(44) + 2 * px(2)).apply { setMargins(-px(2), -px(2), -px(2), -px(2)) })
         })
         if (!short) addView(answers)
     }

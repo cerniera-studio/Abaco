@@ -78,7 +78,7 @@ class TapeView(private val ctx: Context, private val use: (Line) -> Unit, privat
         // The head reaches 14 dp over the tape's top so Share and Clear answer 48 dp, drawn where they
         // always were; a touch there that isn't for them falls through to the tape (Reach)
         head.setPadding(0, 0, 0, ctx.px(14))
-        addView(head, LayoutParams(-1, ctx.px(48), Gravity.TOP))
+        addView(head, LayoutParams(-1, ctx.px(34) + ctx.px(14), Gravity.TOP))
         Reach.on(head) { (0 until actions.childCount).map { actions.getChildAt(it) } }
         setPadding(ctx.px(8), 0, 0, 0)
     }
