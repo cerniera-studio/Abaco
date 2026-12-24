@@ -23,6 +23,8 @@ class Choices(ctx: Context, options: List<String>, private var index: Int, priva
     private val size = 14f
     private val gap = ctx.px(6)
     private val tall = ctx.px(40)
+    /** Clear room above and below the pills for their 48 dp reach (see Reach); callers' margins give it back. */
+    private val pad = REACH_PAD.let { ctx.px(it) }
     private val paint = Paint().apply { typeface = Kit.sans(ctx, 500); textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, size, ctx.resources.displayMetrics) }
     private val widths = options.map { paint.measureText(it) }
     private var plan = Grid.Plan(1, 1, 1f)
@@ -37,6 +39,7 @@ class Choices(ctx: Context, options: List<String>, private var index: Int, priva
             })
         }
         paint()
+        Reach.children(this)
     }
 
     private fun paint() {
@@ -65,13 +68,16 @@ class Choices(ctx: Context, options: List<String>, private var index: Int, priva
             c.setTextSize(TypedValue.COMPLEX_UNIT_PX, paint.textSize * plan.shrink)
             c.measure(MeasureSpec.makeMeasureSpec(place(i, w).second.toInt(), MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(tall, MeasureSpec.EXACTLY))
         }
-        setMeasuredDimension(w, plan.rows * tall + (plan.rows - 1) * gap)
+        setMeasuredDimension(w, plan.rows * tall + (plan.rows - 1) * gap + 2 * pad)
     }
 
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
         for (i in 0 until childCount) {
-            val x = place(i, r - l).first.toInt(); val y = i / plan.columns * (tall + gap)
+            val x = place(i, r - l).first.toInt(); val y = pad + i / plan.columns * (tall + gap)
             getChildAt(i).let { it.layout(x, y, x + it.measuredWidth, y + tall) }
         }
     }
 }
+
+/** dp of reach room Choices keeps above and below its pills: its callers take it off their margins. */
+const val REACH_PAD = 4

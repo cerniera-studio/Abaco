@@ -29,6 +29,9 @@ import com.cerniera.kit.px
 import com.cerniera.kit.rounded
 import com.cerniera.kit.text
 import java.math.BigDecimal
+import android.window.OnBackInvokedDispatcher
+import android.window.OnBackInvokedCallback
+import android.os.Build
 
 class AbacoApp : Application() {
     override fun onCreate() { super.onCreate(); Crash.install(this, "Abaco") }
@@ -116,11 +119,18 @@ class MainActivity : Activity() {
 
     override fun onNewIntent(i: Intent) { super.onNewIntent(i); setIntent(i); opened(i); render() }
 
-    /** For the emulator walk: --es open convert|calc, --ei kind N. */
+    /**
+     * For the emulator walk: --es open convert|calc, --ei kind N. Debug builds only (Officina's and the
+     * tests'): in the Play build no other app can type a sum or set a currency pair through the launcher.
+     */
     private fun opened(i: Intent?) {
+        if (!BuildConfig.DEBUG) return
         when (i?.getStringExtra("open")) {
             "convert" -> mode = Mode.CONVERT
             "calc" -> mode = Mode.CALC
+            // For the Back test: a sheet up as Abaco opens
+            "settings" -> host.post { settings() }
+            "units" -> { mode = Mode.CONVERT; kind = 1; host.post { pick("from") } }
         }
         i?.getIntExtra("kind", -1)?.takeIf { it in 0..9 }?.let { kind = it }
         // --es pair GBP,JMD
@@ -296,6 +306,8 @@ class MainActivity : Activity() {
             setOnClickListener { Touch.choose(); settings() }
             pressable()
         }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = px(6); marginEnd = px(4) })
+        // The words answer the bar's full height and 48 dp across (Reach)
+        Reach.children(this)
     }
 
     // ---- Calculator -----------------------------------------------------------------------------
@@ -438,7 +450,7 @@ class MainActivity : Activity() {
     private fun convertLayout(): View {
         val panel = column()
         kinds = Choices(this, kindNames, kind, wide && !main) { i -> kind = i; cin = if (i == 9) "" else "1"; render() }
-        panel.addView(kinds, LinearLayout.LayoutParams(-1, -2).apply { val tight = wide && !main && kind == 0; topMargin = px(if (tight) 0 else 4); bottomMargin = px(if (tight) 4 else 10) })
+        panel.addView(kinds, LinearLayout.LayoutParams(-1, -2).apply { val tight = wide && !main && kind == 0; topMargin = px((if (tight) 0 else 4) - REACH_PAD); bottomMargin = px((if (tight) 4 else 10) - REACH_PAD) })
         if (kind == 9) panel.addView(tipPanel()) else panel.addView(rulePanel(), LinearLayout.LayoutParams(-1, 0, 1f))
         val scroller = ScrollView(this).apply { isVerticalScrollBarEnabled = false; overScrollMode = View.OVER_SCROLL_NEVER; isFillViewport = true; addView(panel) }
         val keys = Keypad(this, CONVERT_ROWS) { press(it) }.apply {
@@ -506,11 +518,14 @@ class MainActivity : Activity() {
             else { addView(button); addView(value, LinearLayout.LayoutParams(-1, px(54))) }
         }
         fromValue = text("", 40f, Kit.INK, 350)
-        amount(unitButton(fromName.first, fromName.second, "from"), fromValue!!)
+        val fromButton = unitButton(fromName.first, fromName.second, "from")
+        amount(fromButton, fromValue!!)
         rule = SlideRule(this@MainActivity) { v -> cin = Entry.plain(BigDecimal(v).round(java.math.MathContext(12))); refreshConvert(fromRule = true) }
         addView(rule, LinearLayout.LayoutParams(-1, px(if (wide && !main) (if (snug) 62 else 78) else if (snug) 86 else 104)).apply { topMargin = px(if (short) 0 else 6); bottomMargin = px(if (short) 0 else 6) })
         toValue = text("", 40f, Kit.INK, 450)
-        amount(unitButton(toName.first, toName.second, "to"), toValue!!)
+        val toButton = unitButton(toName.first, toName.second, "to")
+        amount(toButton, toValue!!)
+        Reach.on(this) { listOf(fromButton, toButton) }
         if (kind == 0) table?.let { t ->
             val dated = "Rates of ${Rates.shortDate(t.date)} · Frankfurter"
             val alone = fromName.first == toName.first
@@ -606,9 +621,9 @@ class MainActivity : Activity() {
 
     /** Choosing a unit: a sheet of the kind's units, the current one marked. */
     private fun pick(which: String) {
-        Sheet.show(this, if (which == "from") "Convert from" else "Convert to") { sheet ->
+        sheet(if (which == "from") "Convert from" else "Convert to") { sheet ->
             if (kind == 0) {
-                val t = table ?: return@show
+                val t = table ?: return@sheet
                 val recent = (prefs.getString("cur.recent", "") ?: "").split(",").filter { it.isNotEmpty() }
                 val was = currency(which)
                 CurrencyPicker(this, sheet, t, Rates.FIRST + recent, was) { code ->
@@ -622,7 +637,7 @@ class MainActivity : Activity() {
                 }
             } else {
                 val card = Card(this)
-                val k = unitKind ?: return@show
+                val k = unitKind ?: return@sheet
                 val now = unitIndex(which, k)
                 k.units.forEachIndexed { i, u ->
                     card.row(Row(this, u.name, u.symbol, if (i == now) text("✓", 16f, Kit.CHAMPAGNE, 500) else null) {
@@ -653,7 +668,7 @@ class MainActivity : Activity() {
         if (short) addView(answers)
         if (!short) addView(eyebrow("Tip"), LinearLayout.LayoutParams(-2, -2).apply { topMargin = px(8) })
         addView(Choices(this@MainActivity, tipChoices.map { "$it%" }, tipChoices.indexOf(tipPercent).coerceAtLeast(0), wide && !main) { i -> tipPercent = tipChoices[i]; refreshTip() },
-            LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(if (short) 8 else 6) })
+            LinearLayout.LayoutParams(-1, -2).apply { topMargin = px((if (short) 8 else 6) - REACH_PAD); bottomMargin = px(-REACH_PAD) })
         addView(row().apply {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(0, px(if (short) 6 else 10), 0, 0)
@@ -661,16 +676,17 @@ class MainActivity : Activity() {
             val n = text("$people", 20f, Kit.INK, 450).apply { gravity = Gravity.CENTER; contentDescription = "$people people" }
             fun step(s: String, d: Int, say: String) = text(s, 22f, Kit.CHAMPAGNE, 500).apply {
                 gravity = Gravity.CENTER; contentDescription = say; isClickable = true
-                background = rounded(0, px(22).toFloat(), Kit.HAIRLINE, px(1))
+                // The ring stays 44 dp; the key answers 48 dp (Reach)
+                background = android.graphics.drawable.InsetDrawable(rounded(0, px(22).toFloat(), Kit.HAIRLINE, px(1)), px(2))
                 setOnClickListener {
                     val was = people
                     people = (people + d).coerceIn(1, 99); n.text = "$people"; n.contentDescription = "$people people"
                     if (people == was) Touch.refuse() else Touch.choose(); refreshTip()
                 }
             }
-            addView(step("−", -1, "One fewer"), LinearLayout.LayoutParams(px(44), px(44)))
+            addView(step("−", -1, "One fewer"), LinearLayout.LayoutParams(px(48), px(48)).apply { setMargins(px(-2), px(-2), px(-2), px(-2)) })
             addView(n, LinearLayout.LayoutParams(px(48), -2))
-            addView(step("+", 1, "One more"), LinearLayout.LayoutParams(px(44), px(44)))
+            addView(step("+", 1, "One more"), LinearLayout.LayoutParams(px(48), px(48)).apply { setMargins(px(-2), px(-2), px(-2), px(-2)) })
         })
         if (!short) addView(answers)
     }
@@ -697,13 +713,46 @@ class MainActivity : Activity() {
         })
     }
 
+    // ---- Sheets and Back ----------------------------------------------------------------------------
+
+    /** The sheet that's up, if any: Back closes it rather than Abaco. */
+    private var openSheet: Sheet? = null
+
+    /**
+     * A Kit sheet that Back closes. An app built for Android 16 is never sent onBackPressed there, so
+     * from Android 13 each sheet asks for Back itself and gives it up once closed (Cielo's fix, 22 Dec
+     * 2026: Back in a sheet closed the whole app). Android 12 still comes through onBackPressed below.
+     */
+    private fun sheet(title: String, build: (Sheet) -> Unit): Sheet {
+        var back: OnBackInvokedCallback? = null
+        lateinit var s: Sheet
+        s = Sheet.show(this, title, onClose = {
+            back?.let { onBackInvokedDispatcher.unregisterOnBackInvokedCallback(it) }
+            back = null
+            if (openSheet === s) openSheet = null
+        }) { built -> build(built) }
+        openSheet = s
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            back = OnBackInvokedCallback { s.dismiss() }.also {
+                onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, it)
+            }
+        }
+        return s
+    }
+
+    @Deprecated("Back closes a sheet first: Android 12 only, see sheet()")
+    override fun onBackPressed() {
+        val s = openSheet
+        if (s != null) s.dismiss() else @Suppress("DEPRECATION") super.onBackPressed()
+    }
+
     // ---- Settings ---------------------------------------------------------------------------------
 
     private fun settings() {
-        Sheet.show(this, "Abaco") { sheet ->
+        sheet("Abaco") { sheet ->
             val b = sheet.body
             b.addView(eyebrow("How it works"))
-            b.addView(text("Sums are worked in exact decimals, so 0.1 + 0.2 is 0.3. Percent works as on Samsung's calculator: 50 + 10% is 55. " +
+            b.addView(text("Sums are worked in exact decimals, so 0.1 + 0.2 is 0.3. Percent works as you'd expect: 50 + 10% is 55. " +
                 "Finished sums move into History when you start the next one: tap a line to use its answer, hold to copy it, drag sideways to clear it. " +
                 "MC MR M+ M− keep a number in memory; M+ and M− take the answer on screen. " +
                 "Scientific keys appear on the main screen. In Convert, drag the slide rule or type; Use sends the answer to the calculator. " +
@@ -762,6 +811,8 @@ class MainActivity : Activity() {
     // ---- For the shapes test ------------------------------------------------------------------------
 
     private fun record(root: View) {
+        // The shapes test reads layout.json; the Play build never writes it
+        if (!BuildConfig.DEBUG) return
         root.viewTreeObserver.addOnGlobalLayoutListener {
             if (root.height <= 0) return@addOnGlobalLayoutListener
             fun box(v: View?): String? = v?.takeIf { it.height > 0 && it.isShown }?.let { val p = IntArray(2); it.getLocationInWindow(p); "[${p[0]}, ${p[1]}, ${p[0] + it.width}, ${p[1] + it.height}]" }

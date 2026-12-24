@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What a backup or a move to a new phone carries (Android 12+): the tape, memory and settings
+     (abaco), the history kept on the tape (tape) and the feel (touch). Currency rates and their past
+     year are fetched again, and the crash report and test files stay behind. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <include domain="sharedpref" path="abaco.xml" />
+        <include domain="sharedpref" path="tape.xml" />
+        <include domain="sharedpref" path="touch.xml" />
+    </cloud-backup>
+    <device-transfer>
+        <include domain="sharedpref" path="abaco.xml" />
+        <include domain="sharedpref" path="tape.xml" />
+        <include domain="sharedpref" path="touch.xml" />
+    </device-transfer>
+</data-extraction-rules>
