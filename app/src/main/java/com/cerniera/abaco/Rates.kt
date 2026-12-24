@@ -6,6 +6,7 @@ import java.math.BigDecimal
 import java.net.HttpURLConnection
 import java.net.URL
 import java.time.LocalDate
+import java.util.concurrent.Executors
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -35,7 +36,7 @@ class Rates(private val c: Context) {
 
     /** Fetches on a background thread; [done] runs on that thread with the new table or the error. */
     fun refresh(done: (Table?, String?) -> Unit) {
-        Thread {
+        work.execute {
             try {
                 val arr = JSONArray(get("https://api.frankfurter.dev/v2/rates?base=GBP"))
                 val rates = linkedMapOf("GBP" to BigDecimal.ONE)
@@ -43,12 +44,13 @@ class Rates(private val c: Context) {
                 for (i in 0 until arr.length()) {
                     val o = arr.getJSONObject(i)
                     date = o.optString("date", date)
-                    rates[o.getString("quote")] = BigDecimal(o.get("rate").toString())
+                    val quote = o.getString("quote").takeIf { isCode(it) } ?: continue
+                    rates[quote] = BigDecimal(o.get("rate").toString())
                 }
                 // Names come with the currency list; kept from the last copy if that call fails
                 val list = runCatching {
                     val cs = JSONArray(get("https://api.frankfurter.dev/v2/currencies"))
-                    (0 until cs.length()).map { cs.getJSONObject(it) }
+                    (0 until cs.length()).map { cs.getJSONObject(it) }.filter { isCode(it.optString("iso_code")) }
                 }.getOrNull()
                 val last = if (list == null) table() else null
                 val names = list?.associate { it.getString("iso_code") to it.optString("name") }?.filterValues { it.isNotEmpty() } ?: last?.names ?: emptyMap()
@@ -60,7 +62,7 @@ class Rates(private val c: Context) {
             } catch (e: Exception) {
                 done(null, "Couldn't reach the rates")
             }
-        }.start()
+        }
     }
 
     private fun save(t: Table) {
@@ -77,7 +79,7 @@ class Rates(private val c: Context) {
     private val past = File(c.filesDir, "past")
 
     /** A currency's record against the pound as kept on the phone: "2026-12-18 202.19" a line. */
-    private fun kept(code: String): Map<LocalDate, Double>? = runCatching {
+    private fun kept(code: String): Map<LocalDate, Double>? = if (!isCode(code)) null else runCatching {
         File(past, code).takeIf { it.exists() }?.readLines()?.associate { l -> l.split(' ').let { LocalDate.parse(it[0]) to it[1].toDouble() } }
     }.getOrNull()?.takeIf { it.isNotEmpty() }
 
@@ -95,11 +97,12 @@ class Rates(private val c: Context) {
      * [found] and [failed] run on a background thread.
      */
     fun history(from: String, to: String, t: Table, found: (Series) -> Unit, failed: () -> Unit) {
-        Thread {
+        if (!isCode(from) || !isCode(to)) { failed(); return }
+        work.execute {
             val had = runCatching { series(from, to, t) }.getOrNull()
             had?.let(found)
             val wanted = listOf(from, to).distinct().filter { it != "GBP" && File(past, "$it.for").let { f -> !f.exists() || f.readText() != t.date } || (it != "GBP" && !File(past, it).exists()) }
-            if (wanted.isEmpty()) { if (had == null) failed(); return@Thread }
+            if (wanted.isEmpty()) { if (had == null) failed(); return@execute }
             try {
                 // A week and more to spare, so a year ago falling on a holiday still has a rate before it
                 val since = LocalDate.parse(t.date).minusYears(1).minusDays(12)
@@ -109,24 +112,49 @@ class Rates(private val c: Context) {
                     by.getOrPut(o.getString("quote")) { StringBuilder() }.append(o.getString("date")).append(' ').append(o.get("rate").toString()).append('\n')
                 }
                 past.mkdirs()
-                wanted.forEach { code -> by[code]?.let { File(past, code).writeText(it.toString()); File(past, "$code.for").writeText(t.date) } }
+                wanted.forEach { code -> by[code]?.let { write(File(past, code), it.toString()); write(File(past, "$code.for"), t.date) } }
                 series(from, to, t)?.let(found) ?: failed()
             } catch (e: Exception) { failed() }
-        }.start()
+        }
+    }
+
+    /** Written whole or not at all: a half-written year can't be read back after a crash or a kill. */
+    private fun write(f: File, text: String) {
+        val tmp = File(f.parentFile, f.name + ".part")
+        tmp.writeText(text)
+        if (!tmp.renameTo(f)) { f.delete(); if (!tmp.renameTo(f)) { tmp.delete(); throw IllegalStateException("Couldn't keep ${f.name}") } }
     }
 
     private fun get(url: String): String {
-        val h = URL(url).openConnection() as HttpURLConnection
+        val u = URL(url)
+        require(u.protocol == "https" && u.host == HOST) { "Only $HOST" }
+        val h = u.openConnection() as HttpURLConnection
+        h.instanceFollowRedirects = false
         h.connectTimeout = 8000; h.readTimeout = 10000
         h.setRequestProperty("Accept", "application/json")
         h.setRequestProperty("User-Agent", "Abaco (cerniera-studio)")
         try {
             if (h.responseCode != 200) throw IllegalStateException("HTTP ${h.responseCode}")
-            return h.inputStream.bufferedReader().use { it.readText() }
+            // A day's rates are a few KB and a year of two currencies under 30 KB; anything far bigger isn't Frankfurter's
+            val bytes = h.inputStream.use { input ->
+                val out = java.io.ByteArrayOutputStream(); val buf = ByteArray(16 * 1024)
+                while (true) { val n = input.read(buf); if (n < 0) break; out.write(buf, 0, n); if (out.size() > MAX_BYTES) throw IllegalStateException("Too large") }
+                out.toByteArray()
+            }
+            return String(bytes, Charsets.UTF_8)
         } finally { h.disconnect() }
     }
 
     companion object {
+        private const val HOST = "api.frankfurter.dev"
+        private const val MAX_BYTES = 2 * 1024 * 1024
+
+        /** One fetch at a time, so two lookups of the same currency never write its file at once. */
+        private val work = Executors.newSingleThreadExecutor { r -> Thread(r, "abaco-rates").apply { isDaemon = true } }
+
+        /** A currency, metal or coin code as Frankfurter writes them (GBP, XAU, AAVE): also a file name, so nothing else passes. */
+        fun isCode(s: String): Boolean = Regex("^[A-Z0-9]{3,5}$").matches(s)
+
         /** Pounds, euros and dollars first, then those used lately, then the rest alphabetically. */
         val FIRST = listOf("GBP", "EUR", "USD")
 

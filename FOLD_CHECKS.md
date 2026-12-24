@@ -32,3 +32,12 @@ Things the emulator can't show, checked by hand on the Galaxy Z Fold 8 Ultra. Of
 - [x] The icon reads well in the icon pack's silver
 - [x] The slide rule: small marks, halves and numbers each feel different, on the Fold and on the S22 Ultra
 - [x] Settings, Feel: Soft, Firm and Strong are clearly apart
+
+## Readying for Google Play (24 Dec 2026)
+
+- [ ] Back with Settings open closes Settings, not Abaco; Back again leaves Abaco (cover and main screen)
+- [ ] Back with the unit picker open closes the picker, not Abaco
+- [ ] A tap just above, below or between the converter pills still picks the pill nearest it; nothing on screen has moved
+- [ ] Share and Clear in the tape's head answer a tap a little below the words, once woken; a tap there when they're hidden still wakes them
+- [ ] The Tip screen's − and + rings look as before and answer a slightly wider tap
+- [ ] Calculator, Convert, Deg and Settings in the head answer a tap anywhere in the bar's height near them
