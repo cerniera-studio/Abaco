@@ -61,25 +61,28 @@ class TapeView(private val ctx: Context, private val use: (Line) -> Unit, privat
     private val actions = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; alpha = 0f }
     private val slop = ViewConfiguration.get(ctx).scaledTouchSlop
     private var downX = 0f; private var downY = 0f; private var dragging = false
+    /** Were Share and Clear in view when this touch began? Only then can it press them. */
+    private var awakeAtDown = false
     var count = 0
         private set
 
     init {
-        addView(scroll, LayoutParams(-1, -1).apply { topMargin = ctx.px(34) })
+        // The head is a full 48 dp band and the tape starts beneath it: Share and Clear are 48 dp
+        // themselves, and no touch meant for the top line of the history can reach them
+        addView(scroll, LayoutParams(-1, -1).apply { topMargin = ctx.px(HEAD) })
         addView(empty, LayoutParams(-1, -1, Gravity.CENTER))
         fun chip(s: String, tap: () -> Unit) = ctx.text(s, 13f, Kit.CHAMPAGNE, 500).apply {
-            setPadding(ctx.px(12), ctx.px(8), ctx.px(4), ctx.px(8)); isClickable = true
-            setOnClickListener { if (actions.alpha > 0.5f) { Touch.choose(); tap() } }
+            setPadding(ctx.px(12), 0, ctx.px(4), 0); isClickable = true
+            gravity = Gravity.CENTER_VERTICAL
+            minimumWidth = ctx.px(48)
+            // A press that began while they were hidden never fires them, however slowly it lifts
+            setOnClickListener { if (awakeAtDown && actions.alpha > 0.5f) { Touch.choose(); tap() } }
         }
-        actions.addView(chip("Share") { share() })
-        actions.addView(chip("Clear") { tear() })
+        actions.addView(chip("Share") { share() }, LinearLayout.LayoutParams(-2, -1))
+        actions.addView(chip("Clear") { tear() }, LinearLayout.LayoutParams(-2, -1))
         head.addView(title, LinearLayout.LayoutParams(0, -2, 1f))
-        head.addView(actions)
-        // The head reaches 14 dp over the tape's top so Share and Clear answer 48 dp, drawn where they
-        // always were; a touch there that isn't for them falls through to the tape (Reach)
-        head.setPadding(0, 0, 0, ctx.px(14))
-        addView(head, LayoutParams(-1, ctx.px(34) + ctx.px(14), Gravity.TOP))
-        Reach.on(head) { (0 until actions.childCount).map { actions.getChildAt(it) } }
+        head.addView(actions, LinearLayout.LayoutParams(-2, -1))
+        addView(head, LayoutParams(-1, ctx.px(HEAD), Gravity.TOP))
         setPadding(ctx.px(8), 0, 0, 0)
     }
 
@@ -142,7 +145,7 @@ class TapeView(private val ctx: Context, private val use: (Line) -> Unit, privat
 
     override fun onInterceptTouchEvent(e: MotionEvent): Boolean {
         when (e.actionMasked) {
-            MotionEvent.ACTION_DOWN -> { downX = e.x; downY = e.y; dragging = false; wake() }
+            MotionEvent.ACTION_DOWN -> { downX = e.x; downY = e.y; dragging = false; awakeAtDown = actions.alpha > 0.5f; wake() }
             MotionEvent.ACTION_MOVE -> if (count > 0 && abs(e.x - downX) > slop * 2 && abs(e.x - downX) > abs(e.y - downY) * 1.5f) { dragging = true; return true }
         }
         return false
@@ -164,6 +167,8 @@ class TapeView(private val ctx: Context, private val use: (Line) -> Unit, privat
         }
         return true
     }
+
+    private companion object { const val HEAD = 48 }
 
     /** Concentrato: typing fast quiets the tape to a trace. */
     fun hush(h: Float) { scroll.alpha = 1f - 0.8f * h; empty.alpha = 1f - h }

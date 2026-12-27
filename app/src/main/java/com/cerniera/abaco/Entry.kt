@@ -21,7 +21,22 @@ class Entry {
     private val ops = "+−×÷^"
     private val last: Char? get() = expr.lastOrNull()
 
-    fun set(s: String) { expr = s; answered = false }
+    /**
+     * The last answer as shown (ten places) and as worked (34 figures). While the sum still begins
+     * with it, the worked one is used: 1 ÷ 3 =, then × 3 = gives 1, not 0.9999999999.
+     */
+    private var carried: Pair<String, BigDecimal>? = null
+
+    fun set(s: String) { expr = s; answered = false; carried = null }
+
+    /** The sum as it's worked: the carried answer in full where the screen shows it rounded. */
+    private fun worked(e: String): String {
+        val (shown, v) = carried ?: return e
+        if (!e.startsWith(shown)) return e
+        val next = e.getOrNull(shown.length)
+        if (next != null && (next.isDigit() || next == '.' || next == 'E')) return e
+        return Fmt.exact(v) + e.substring(shown.length)
+    }
 
     /** Where the number at the end starts, or -1 if the sum doesn't end in a number. */
     private fun numberStart(): Int {
@@ -121,7 +136,7 @@ class Entry {
         expr = if (fn != null) expr.dropLast(fn.length + 1) else expr.dropLast(1)
     }
 
-    fun clear() { expr = ""; answered = false }
+    fun clear() { expr = ""; answered = false; carried = null }
 
     /** = : the answer and the sum it came from, or a [Calc.Problem]. */
     fun solve(): Done? {
@@ -130,8 +145,9 @@ class Entry {
         while (e.isNotEmpty() && e.last() in ops) e = e.dropLast(1)
         val closing = e.count { it == '(' } - e.count { it == ')' }
         if (closing > 0) e += ")".repeat(closing)
-        val r = Calc.eval(e, angle)
+        val r = Calc.eval(worked(e), angle)
         expr = plain(r)
+        carried = expr to r
         answered = true
         return Done(e, r)
     }
@@ -139,11 +155,16 @@ class Entry {
     /** Uses a result (from the tape or the converter): replaces the sum, or follows an operator. */
     fun use(v: BigDecimal) {
         val p = plain(v)
-        expr = if (!answered && expr.isNotEmpty() && (last!! in ops || last == '(')) expr + (if (v.signum() < 0) "($p)" else p) else p
+        val follows = !answered && expr.isNotEmpty() && (last!! in ops || last == '(')
+        expr = if (follows) expr + (if (v.signum() < 0) "($p)" else p) else p
+        if (!follows) carried = p to v
         answered = false
     }
 
-    val preview: BigDecimal? get() = if (answered) null else Calc.preview(expr, angle)
+    val preview: BigDecimal? get() = if (answered || Calc.preview(expr, angle) == null) null else Calc.preview(worked(expr), angle)
+
+    /** The sum's value as worked, carried answer in full: what M+ and M− take. */
+    fun value(): BigDecimal? = if (expr.isEmpty()) null else runCatching { Calc.eval(worked(expr), angle) }.getOrNull()
 
     companion object {
         /** An answer as the keys would type it: no grouping, − for minus, E for the very large or small. */

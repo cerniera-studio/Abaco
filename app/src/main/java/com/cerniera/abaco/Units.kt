@@ -103,15 +103,18 @@ object Units {
 
 /** Currency: rates all quoted against one base (GBP), so any pair is to ÷ from. */
 object Money {
-    fun convert(v: BigDecimal, fromRate: BigDecimal, toRate: BigDecimal): BigDecimal =
-        v.multiply(toRate).divide(fromRate, Calc.MC)
+    /** Null for a rate that can't be used (none, or 0): the screen shows a dash, never a crash. */
+    fun convert(v: BigDecimal, fromRate: BigDecimal, toRate: BigDecimal): BigDecimal? =
+        if (fromRate.signum() <= 0 || toRate.signum() <= 0) null else v.multiply(toRate).divide(fromRate, Calc.MC)
 }
 
 /** Tip and split, as Samsung's Tip tab: the tip, the total, and each person's share. */
 object Tip {
     data class Result(val tip: BigDecimal, val total: BigDecimal, val each: BigDecimal)
 
-    fun of(subtotal: BigDecimal, percent: BigDecimal, people: Int): Result {
+    fun of(amount: BigDecimal, percent: BigDecimal, people: Int): Result {
+        // A bill is never below nothing
+        val subtotal = amount.max(BigDecimal.ZERO)
         val tip = subtotal.multiply(percent).divide(BigDecimal(100), Calc.MC).setScale(2, RoundingMode.HALF_UP)
         val total = subtotal.add(tip).setScale(2, RoundingMode.HALF_UP)
         // Each share rounded up to the penny, so the bill is always covered

@@ -76,8 +76,9 @@ class CurrencyPicker(private val a: Activity, private val sheet: Sheet, private 
             // Over the rows, which pass beneath it
             translationZ = 1f
             outlineProvider = null
-            addView(box, LinearLayout.LayoutParams(0, a.px(50), 1f))
-            addView(beside, LinearLayout.LayoutParams(0, a.px(50), 1.1f).apply { marginStart = a.px(10) })
+            // The search field grows with the phone's text size, so what's typed is never cut
+            addView(box, LinearLayout.LayoutParams(0, a.lineDp(50), 1f))
+            addView(beside, LinearLayout.LayoutParams(0, a.lineDp(50), 1.1f).apply { marginStart = a.px(10) })
         }
         val body = sheet.body
         body.addView(head, LinearLayout.LayoutParams(-1, -2))

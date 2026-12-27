@@ -19,6 +19,17 @@ class EntryTest {
         }
     }
 
+    // 1 ÷ 3 =, then × 3 =: the answer carried on in full, so 1 and not 0.9999999999 (audit, 27 Dec 2026)
+    @Test fun carriesTheAnswerExactly() {
+        val e = type("1÷3=")
+        assertEquals("0.3333333333", e.expr)
+        e.op('×'); e.digit('3')
+        assertEquals("1", Fmt.show(e.preview!!))
+        assertEquals("1", Fmt.show(e.solve()!!.result))
+        // Typed over, the shown digits are just digits
+        assertEquals("0.9999999999", Fmt.show(type("0.3333333333×3").preview!!))
+    }
+
     @Test fun operatorsReplace() {
         assertEquals("5+", type("5×+").expr)
         assertEquals("5×−", type("5×−").expr)

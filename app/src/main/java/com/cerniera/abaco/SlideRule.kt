@@ -42,7 +42,12 @@ class SlideRule(ctx: Context, private val dragged: (Double) -> Unit) : View(ctx)
     /** The value the scale's spacing was chosen for: held still while dragging, so the rule doesn't zoom. */
     private var scaleBase = 1.0
 
+    /** What TalkBack says after a step: the two readings, as the screen shows them. */
+    var spoken: (() -> String)? = null
+
     fun set(v: Double, ratio: Double, offset: Double) {
+        // A value past what a double holds can't be drawn or dragged: the rule stays where it was
+        if (!v.isFinite() || !ratio.isFinite() || ratio == 0.0 || !offset.isFinite()) return
         value = v; this.ratio = ratio; this.offset = offset
         if (!dragging) scaleBase = v
         invalidate()
@@ -115,12 +120,14 @@ class SlideRule(ctx: Context, private val dragged: (Double) -> Unit) : View(ctx)
             MotionEvent.ACTION_DOWN -> {
                 parent?.requestDisallowInterceptTouchEvent(true)
                 settle?.cancel(); downX = e.x; startValue = value; dragging = true; moved = false
-                lastTick = (value / (major(upp, scaleBase) / 10)).roundToLong()
+                val st = major(upp, scaleBase) / 10
+                lastTick = (value / st).takeIf { it.isFinite() }?.roundToLong() ?: 0L
             }
             MotionEvent.ACTION_MOVE -> {
                 val raw = startValue - (e.x - downX) * upp
                 // Rounded to the minor tick, so a drag lands on readable numbers
                 val step = major(upp, scaleBase) / 10
+                if (!raw.isFinite() || !step.isFinite() || step <= 0.0 || !(raw / step).isFinite()) return true
                 val tick = (raw / step).roundToLong()
                 val v = tick * step
                 lag = (lag + (v - value)) * 0.82
@@ -148,7 +155,34 @@ class SlideRule(ctx: Context, private val dragged: (Double) -> Unit) : View(ctx)
         return true
     }
 
+    // TalkBack takes a one-finger drag for itself, so the rule also steps by its numbered marks:
+    // swipe up or down (or the volume keys) while it's focused
+    override fun onInitializeAccessibilityNodeInfo(info: android.view.accessibility.AccessibilityNodeInfo) {
+        super.onInitializeAccessibilityNodeInfo(info)
+        info.isScrollable = true
+        info.addAction(android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_FORWARD)
+        info.addAction(android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_BACKWARD)
+    }
+
+    override fun performAccessibilityAction(action: Int, args: android.os.Bundle?): Boolean {
+        val dir = when (action) {
+            android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_FORWARD -> 1
+            android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD -> -1
+            else -> return super.performAccessibilityAction(action, args)
+        }
+        val upp = span(scaleBase) / width.coerceAtLeast(1)
+        val m = major(upp, scaleBase)
+        if (!m.isFinite() || m <= 0.0) return false
+        val v = (floor(value / m + 0.5) + dir) * m
+        if (!v.isFinite()) return false
+        value = v; scaleBase = v
+        dragged(v)
+        invalidate()
+        spoken?.invoke()?.let { announceForAccessibility(it) }
+        return true
+    }
+
     init {
-        contentDescription = "Slide rule. Drag sideways to change the value"
+        contentDescription = "Slide rule. Drag sideways, or swipe up and down with TalkBack, to change the value"
     }
 }

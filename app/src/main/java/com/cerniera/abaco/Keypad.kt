@@ -212,6 +212,8 @@ class Keypad(ctx: Context, private val rows: List<List<String>>, private val pre
     private fun vid(ri: Int, ci: Int) = ri * 100 + ci
     private fun idOf(v: Int): String? = rows.getOrNull(v / 100)?.getOrNull(v % 100)?.takeIf { it.isNotEmpty() }
     private var hovered = -1
+    /** The key TalkBack's focus is on (it moves key by key with a swipe), or -1. */
+    private var focused = -1
 
     private val provider = object : android.view.accessibility.AccessibilityNodeProvider() {
         override fun createAccessibilityNodeInfo(v: Int): AccessibilityNodeInfo? {
@@ -227,8 +229,11 @@ class Keypad(ctx: Context, private val rows: List<List<String>>, private val pre
                 setParent(this@Keypad)
                 text = label(id)
                 contentDescription = spoken(id)
-                isEnabled = true; isClickable = true; isFocusable = true; isVisibleToUser = true
+                // MR and MC with nothing in memory are said to be unavailable, as they're drawn faint
+                isEnabled = !dim(id); isClickable = true; isFocusable = true; isVisibleToUser = true
+                isAccessibilityFocused = v == focused
                 addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_CLICK)
+                addAction(if (v == focused) AccessibilityNodeInfo.AccessibilityAction.ACTION_CLEAR_ACCESSIBILITY_FOCUS else AccessibilityNodeInfo.AccessibilityAction.ACTION_ACCESSIBILITY_FOCUS)
                 val cw = cellW(); val ch = cellH()
                 val b = android.graphics.Rect(((v % 100) * cw).toInt(), ((v / 100) * ch).toInt(), ((v % 100 + 1) * cw).toInt(), ((v / 100 + 1) * ch).toInt())
                 setBoundsInParent(b)
@@ -239,7 +244,22 @@ class Keypad(ctx: Context, private val rows: List<List<String>>, private val pre
         override fun performAction(v: Int, action: Int, args: Bundle?): Boolean {
             if (v == HOST_VIEW_ID) return performAccessibilityAction(action, args)
             val id = idOf(v) ?: return false
-            if (action == AccessibilityNodeInfo.ACTION_CLICK) { pressed(id); send(v, android.view.accessibility.AccessibilityEvent.TYPE_VIEW_CLICKED); return true }
+            when (action) {
+                AccessibilityNodeInfo.ACTION_CLICK -> { pressed(id); send(v, android.view.accessibility.AccessibilityEvent.TYPE_VIEW_CLICKED); return true }
+                AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS -> {
+                    if (focused == v) return false
+                    if (focused >= 0) send(focused, android.view.accessibility.AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUS_CLEARED)
+                    focused = v
+                    send(v, android.view.accessibility.AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUSED)
+                    return true
+                }
+                AccessibilityNodeInfo.ACTION_CLEAR_ACCESSIBILITY_FOCUS -> {
+                    if (focused != v) return false
+                    focused = -1
+                    send(v, android.view.accessibility.AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUS_CLEARED)
+                    return true
+                }
+            }
             return false
         }
     }
@@ -268,12 +288,19 @@ class Keypad(ctx: Context, private val rows: List<List<String>>, private val pre
 
     init { importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES }
 
-    /** Spoken names for keys whose printed label is a symbol. */
-    fun spoken(id: String): String = when (id) {
+    /** A spoken name that depends on the screen's state (the inverse functions), read before the fixed ones. */
+    var say: (String) -> String? = { null }
+
+    /** Spoken names for keys whose printed label is a symbol: the ids of every pad, scientific keys included. */
+    fun spoken(id: String): String = say(id) ?: when (id) {
         "⌫" -> "Delete"; "C" -> "Clear"; "÷" -> "Divide"; "×" -> "Times"; "−" -> "Minus"; "+" -> "Plus"
         "=" -> "Equals"; "%" -> "Percent"; "()" -> "Brackets"; "." -> "Point"; "±" -> "Plus or minus"
-        "√" -> "Square root"; "π" -> "Pi"; "^" -> "Power"; "!" -> "Factorial"; "²" -> "Squared"
-        "⇅" -> "Swap units"; "MC" -> "Memory clear"; "MR" -> "Memory recall"; "M+" -> "Memory add"; "M−" -> "Memory subtract"
+        "√" -> "Square root"; "π" -> "Pi"; "e" -> "e, Euler's number"
+        "xʸ" -> "Power"; "x!" -> "Factorial"; "x²" -> "Squared"; "1/x" -> "Reciprocal"; "|x|" -> "Absolute value"
+        "sin" -> "Sine"; "cos" -> "Cosine"; "tan" -> "Tangent"; "ln" -> "Natural log"; "log" -> "Log, base 10"
+        "Inv" -> "Inverse functions"
+        "⇅" -> "Swap units"; "use" -> "Use the answer in the calculator"
+        "MC" -> "Memory clear"; "MR" -> "Memory recall"; "M+" -> "Memory add"; "M−" -> "Memory subtract"
         else -> label(id)
     }
 }
