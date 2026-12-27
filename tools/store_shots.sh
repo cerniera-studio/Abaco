@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Store pictures for Google Play (27 Dec 2026): the same screens in Visconti (night) and Avorio
 # (day), with sums a person would really do, on the cover and the main screen. Run by store.yml,
-# never by the build. Leaves store-<theme>-<name>.png.
+# never by the build. Leaves shot-<theme>-<name>.png (store.yml names them store-...).
 set -x
 PKG=com.cerniera.abaco
 source tools/emu.sh

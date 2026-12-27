@@ -44,7 +44,7 @@ jobs:
           script: bash tools/store_shots.sh
       - name: Keep them on screens-store
         run: |
-          mkdir /tmp/out && cp store-*.png /tmp/out/
+          mkdir /tmp/out && for f in shot-*.png; do cp "$f" "/tmp/out/store-${f#shot-}"; done
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git switch --orphan screens-store
