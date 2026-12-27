@@ -112,7 +112,25 @@ class TapeView(private val ctx: Context, private val use: (Line) -> Unit, privat
         scroll.post { scroll.smoothScrollTo(0, list.height) }
     }
 
-    private fun row(l: Line): View = LinearLayout(ctx).apply {
+    private fun row(l: Line): View = object : LinearLayout(ctx) {
+        // Sum and answer share one line while both fit; in a narrow tape (the main screen's side
+        // column) the sum takes its own line and the answer sits under it, flush right, so neither
+        // is ever broken letter by letter
+        override fun onMeasure(w: Int, h: Int) {
+            val sum = getChildAt(0); val ans = getChildAt(1)
+            val free = MeasureSpec.getSize(w) - paddingLeft - paddingRight
+            val any = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
+            sum.measure(any, any); ans.measure(any, any)
+            val fits = MeasureSpec.getMode(w) == MeasureSpec.UNSPECIFIED || sum.measuredWidth + ans.measuredWidth + ctx.px(10) <= free
+            val want = if (fits) HORIZONTAL else VERTICAL
+            if (orientation != want) {
+                orientation = want
+                sum.layoutParams = if (fits) LayoutParams(0, -2, 1f) else LayoutParams(-1, -2)
+                ans.layoutParams = if (fits) LayoutParams(-2, -2).apply { marginStart = ctx.px(10) } else LayoutParams(-1, -2)
+            }
+            super.onMeasure(w, h)
+        }
+    }.apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.BOTTOM
         setPadding(ctx.px(2), ctx.px(5), ctx.px(4), ctx.px(5))

@@ -34,8 +34,8 @@ for theme in night day; do
   # Currency with its past year
   start --es open convert --ei kind 0 --es pair GBP,EUR --es type "C250"; sleep 6
   tap_text "Year"; sleep 3; shot $theme-currency
-  # The slide rule: temperature
-  start --es open convert --ei kind 3 --es type "C21"; sleep 3; shot $theme-rule
+  # The slide rule: temperature, 68 °F is 20 °C
+  start --es open convert --ei kind 3 --es type "C68"; sleep 3; shot $theme-rule
   # Tip: a dinner for three
   start --es open convert --ei kind 9 --es type "C86.4"; sleep 2
   tap_text "12.5%"; sleep 1; tap_text "+"; sleep 1; tap_text "+"; sleep 2; shot $theme-tip
