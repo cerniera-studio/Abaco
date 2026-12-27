@@ -53,6 +53,8 @@ class TapeView(private val ctx: Context, private val use: (Line) -> Unit, privat
     private val list = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.BOTTOM }
     private val scroll = ScrollView(ctx).apply {
         isVerticalScrollBarEnabled = false; overScrollMode = OVER_SCROLL_NEVER; isFillViewport = true
+        // Older lines fade out under the head instead of being cut by its edge
+        isVerticalFadingEdgeEnabled = true; setFadingEdgeLength(ctx.px(18))
         addView(list, LayoutParams(-1, -2))
     }
     private val empty = ctx.text("Finished sums appear here", 13f, Kit.MUTED).apply { gravity = Gravity.CENTER }
@@ -80,6 +82,9 @@ class TapeView(private val ctx: Context, private val use: (Line) -> Unit, privat
         }
         actions.addView(chip("Share") { share() }, LinearLayout.LayoutParams(-2, -1))
         actions.addView(chip("Clear") { tear() }, LinearLayout.LayoutParams(-2, -1))
+        // The eyebrow's own space above and below (made for the top of a settings section) would
+        // overflow the 48 dp band: here it sits centred on the band, level with Share and Clear
+        title.setPadding(ctx.px(4), 0, 0, 0)
         head.addView(title, LinearLayout.LayoutParams(0, -2, 1f))
         head.addView(actions, LinearLayout.LayoutParams(-2, -1))
         addView(head, LayoutParams(-1, ctx.px(HEAD), Gravity.TOP))
@@ -171,5 +176,5 @@ class TapeView(private val ctx: Context, private val use: (Line) -> Unit, privat
     private companion object { const val HEAD = 48 }
 
     /** Concentrato: typing fast quiets the tape to a trace. */
-    fun hush(h: Float) { scroll.alpha = 1f - 0.8f * h; empty.alpha = 1f - h }
+    fun hush(h: Float) { scroll.alpha = 1f - 0.8f * h; title.alpha = 1f - 0.8f * h; empty.alpha = 1f - h }
 }

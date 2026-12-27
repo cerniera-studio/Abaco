@@ -360,6 +360,8 @@ class MainActivity : Activity() {
                 val pill = (v as TextView).lineHeight + px(14)
                 val inset = ((b - t - pill) / 2).coerceAtLeast(0)
                 v.background = android.graphics.drawable.InsetDrawable(rounded(0, px(18).toFloat(), Kit.HAIRLINE, px(1)), 0, inset, 0, inset)
+                // An InsetDrawable hands its insets to the view as padding: the word's own room is put back
+                v.setPadding(px(14), 0, px(14), 0)
             }
             isClickable = true
             contentDescription = "Settings"
