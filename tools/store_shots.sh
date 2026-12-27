@@ -49,3 +49,4 @@ done
 adb shell am broadcast -a com.android.systemui.demo -e command exit
 adb shell wm size reset; adb shell wm density reset; adb shell settings put system user_rotation 0
 if crashed; then echo "::error::Abaco crashed"; exit 1; fi
+exit 0
