@@ -23,7 +23,7 @@ ls app/build/outputs/bundle/release/*.aab > /dev/null || fail "no bundle was bui
 # Nothing of the Kit's family parts merged in (27 Dec 2026 audit): no lookups of other apps, no service
 # but the Quick Settings tile, and none of Partenza's calendar, place or TomTom code left in the dex
 if grep -q "E: queries" manifest.txt; then fail "a <queries> block was merged in"; fi
-services=$(grep -A2 "E: service" manifest.txt | sed -n 's/.*android:name(0x01010003)="\([^"]*\)".*/\1/p' | sort -u | paste -sd' ')
+services=$(awk '/E: service/{s=1;next} /E: /{s=0} s && /:name\(0x01010003\)="/{sub(/.*:name\(0x01010003\)="/,""); sub(/".*/,""); print; s=0}' manifest.txt | sort -u | paste -sd' ')
 [ "$services" = "com.cerniera.abaco.AbacoTile" ] || fail "unexpected services: $services"
 unzip -p "$APK" 'classes*.dex' > dex.bin
 if grep -aqiE "api\.tomtom\.com|CalendarContract|getCurrentLocation" dex.bin; then fail "Partenza's calendar or location code is in the build"; fi
