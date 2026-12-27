@@ -109,7 +109,6 @@ class MainActivity : Activity() {
         // Edge to edge on every Android version (16 on the Fold enforces it; 13 doesn't), so the
         // bars are kept clear once, by the insets below, never twice
         window.setDecorFitsSystemWindows(false)
-        bars()
         entry.set(prefs.getString("expr", "") ?: "")
         entry.angle = if (prefs.getBoolean("rad", false)) Calc.Angle.RAD else Calc.Angle.DEG
         mode = if (prefs.getString("mode", "calc") == "convert") Mode.CONVERT else Mode.CALC
@@ -120,6 +119,8 @@ class MainActivity : Activity() {
         table = rates.table()
         host = FrameLayout(this).apply { setBackgroundColor(Kit.GROUND) }
         setContentView(host)
+        // Once the window has its decor: before it, there's no controller to ask
+        bars()
         opened(intent)
         render()
     }
