@@ -27,12 +27,17 @@ class Rates(private val c: Context) {
         val o = JSONObject(prefs.getString("table", null) ?: return null)
         val r = o.getJSONObject("rates"); val n = o.optJSONObject("names") ?: JSONObject()
         Table(o.getString("date"), o.getLong("at"),
-            r.keys().asSequence().associateWith { BigDecimal(r.getString(it)) },
+            r.keys().asSequence().mapNotNull { k -> usable(r.getString(k))?.let { k to it } }.toMap(),
             n.keys().asSequence().associateWith { n.getString(it) },
             o.optJSONObject("kinds")?.let { k -> k.keys().asSequence().associateWith { k.getString(it) } })
     }.getOrNull()
 
-    fun stale(t: Table? = table()): Boolean = t == null || t.kinds == null || System.currentTimeMillis() - t.fetchedAt > 24 * 3600_000L
+    /** Over a day old; or, while the list of names and kinds is missing, over an hour (not on every opening). */
+    fun stale(t: Table? = table()): Boolean {
+        if (t == null) return true
+        val age = System.currentTimeMillis() - t.fetchedAt
+        return age > 24 * 3600_000L || (t.kinds == null && age > 3600_000L)
+    }
 
     /** Fetches on a background thread; [done] runs on that thread with the new table or the error. */
     fun refresh(done: (Table?, String?) -> Unit) {
@@ -45,7 +50,8 @@ class Rates(private val c: Context) {
                     val o = arr.getJSONObject(i)
                     date = o.optString("date", date)
                     val quote = o.getString("quote").takeIf { isCode(it) } ?: continue
-                    rates[quote] = BigDecimal(o.get("rate").toString())
+                    // A rate of 0 or below, or one that isn't a number, is left out: it can't be divided by
+                    rates[quote] = usable(o.get("rate").toString()) ?: continue
                 }
                 // Names come with the currency list; kept from the last copy if that call fails
                 val list = runCatching {
@@ -87,7 +93,7 @@ class Rates(private val c: Context) {
         val a = if (from == "GBP") null else kept(from) ?: return null
         val b = if (to == "GBP") null else kept(to) ?: return null
         val x = t.rates[from] ?: return null; val y = t.rates[to] ?: return null
-        val now = runCatching { Point(LocalDate.parse(t.date), Money.convert(BigDecimal.ONE, x, y).toDouble()) }.getOrNull()
+        val now = runCatching { Point(LocalDate.parse(t.date), Money.convert(BigDecimal.ONE, x, y)!!.toDouble()) }.getOrNull()
         return Series.cross(a, b, now)
     }
 
@@ -101,9 +107,9 @@ class Rates(private val c: Context) {
         work.execute {
             val had = runCatching { series(from, to, t) }.getOrNull()
             had?.let(found)
-            val wanted = listOf(from, to).distinct().filter { it != "GBP" && File(past, "$it.for").let { f -> !f.exists() || f.readText() != t.date } || (it != "GBP" && !File(past, it).exists()) }
-            if (wanted.isEmpty()) { if (had == null) failed(); return@execute }
             try {
+                val wanted = listOf(from, to).distinct().filter { it != "GBP" && File(past, "$it.for").let { f -> !f.exists() || runCatching { f.readText() }.getOrNull() != t.date } || (it != "GBP" && !File(past, it).exists()) }
+                if (wanted.isEmpty()) { if (had == null) failed(); return@execute }
                 // A week and more to spare, so a year ago falling on a holiday still has a rate before it
                 val since = LocalDate.parse(t.date).minusYears(1).minusDays(12)
                 val arr = JSONArray(get("https://api.frankfurter.dev/v2/rates?base=GBP&quotes=${wanted.joinToString(",")}&from=$since"))
@@ -155,13 +161,16 @@ class Rates(private val c: Context) {
         /** A currency, metal or coin code as Frankfurter writes them (GBP, XAU, AAVE): also a file name, so nothing else passes. */
         fun isCode(s: String): Boolean = Regex("^[A-Z0-9]{3,5}$").matches(s)
 
+        /** A rate that can be used: a number above 0. */
+        fun usable(s: String): BigDecimal? = runCatching { BigDecimal(s) }.getOrNull()?.takeIf { it.signum() > 0 }
+
         /** Pounds, euros and dollars first, then those used lately, then the rest alphabetically. */
         val FIRST = listOf("GBP", "EUR", "USD")
 
-        /** "3 Dec" from "2026-12-03". */
-        fun shortDate(iso: String): String = runCatching {
-            val (_, m, d) = iso.split("-")
-            "${d.toInt()} ${listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")[m.toInt() - 1]}"
+        /** "3 Dec" from "2026-12-03"; "3 Dec 2025" once it's from another year, so an old copy can't pass for today's. */
+        fun shortDate(iso: String, thisYear: Int = LocalDate.now().year): String = runCatching {
+            val (y, m, d) = iso.split("-")
+            "${d.toInt()} ${listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")[m.toInt() - 1]}" + if (y.toInt() != thisYear) " $y" else ""
         }.getOrDefault(iso)
     }
 }

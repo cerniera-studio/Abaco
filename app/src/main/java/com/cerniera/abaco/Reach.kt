@@ -21,6 +21,7 @@ class Reach private constructor(private val parent: ViewGroup, private val targe
     TouchDelegate(Rect(), parent) {
 
     private val min = parent.context.px(48)
+    private val slop = android.view.ViewConfiguration.get(parent.context).scaledTouchSlop
     private var held: View? = null
     private val box = Rect()
 
@@ -49,6 +50,15 @@ class Reach private constructor(private val parent: ViewGroup, private val targe
                 }
                 held?.isPressed = true
                 return held != null
+            }
+            // As a button does: a finger that slides out of the reach (past the touch slop) lets go,
+            // and lifting later, even back inside, presses nothing
+            MotionEvent.ACTION_MOVE -> {
+                val v = held ?: return false
+                if (!reach(v, box)) { v.isPressed = false; held = null; return true }
+                box.inset(-slop, -slop)
+                if (!box.contains(e.x.toInt(), e.y.toInt())) { v.isPressed = false; held = null }
+                return true
             }
             MotionEvent.ACTION_UP -> {
                 val v = held ?: return false

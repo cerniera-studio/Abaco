@@ -20,18 +20,20 @@ import com.cerniera.kit.text
  */
 @SuppressLint("ViewConstructor")
 class Choices(ctx: Context, options: List<String>, private var index: Int, private val low: Boolean, private val picked: (Int) -> Unit) : ViewGroup(ctx) {
-    private val size = 14f
+    // Larger text is followed to 1.3 times, as far as two rows of five can hold; the pills grow with it
+    private val size = 14f * capped(ctx)
     private val gap = ctx.px(6)
-    private val tall = ctx.px(40)
     /** Clear room above and below the pills for their 48 dp reach (see Reach); callers' margins give it back. */
     private val pad = REACH_PAD.let { ctx.px(it) }
-    private val paint = Paint().apply { typeface = Kit.sans(ctx, 500); textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, size, ctx.resources.displayMetrics) }
+    private val paint = Paint().apply { typeface = Kit.sans(ctx, 500); textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, size, ctx.resources.displayMetrics) }
+    private val tall = maxOf(ctx.px(40), (paint.fontSpacing + ctx.px(16)).toInt())
     private val widths = options.map { paint.measureText(it) }
     private var plan = Grid.Plan(1, 1, 1f)
 
     init {
         options.forEachIndexed { i, o ->
             addView(ctx.text(o, size, Kit.INK, 500).apply {
+                setTextSize(TypedValue.COMPLEX_UNIT_DIP, size)
                 gravity = Gravity.CENTER; maxLines = 1; includeFontPadding = false
                 isClickable = true
                 setOnClickListener { if (i != index) { Touch.choose(); index = i; paint(); picked(i) } }
@@ -81,3 +83,9 @@ class Choices(ctx: Context, options: List<String>, private var index: Int, priva
 
 /** dp of reach room Choices keeps above and below its pills: its callers take it off their margins. */
 const val REACH_PAD = 4
+
+/** The phone's text size, followed up to 1.3 times: for compact rows (the head, the pills) that must stay on one line. */
+fun capped(c: Context): Float = c.resources.configuration.fontScale.coerceIn(1f, 1.3f)
+
+/** A height that holds a line of text: [dp] at normal size, growing with larger text (to twice). */
+fun Context.lineDp(dp: Number): Int = px(dp.toFloat() * resources.configuration.fontScale.coerceIn(1f, 2f))

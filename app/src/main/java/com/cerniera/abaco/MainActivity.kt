@@ -34,7 +34,13 @@ import android.window.OnBackInvokedCallback
 import android.os.Build
 
 class AbacoApp : Application() {
-    override fun onCreate() { super.onCreate(); Crash.install(this, "Abaco") }
+    override fun onCreate() {
+        super.onCreate()
+        // Light mode in the deeper day inks (Sveglia's): champagne, warnings and muted words all
+        // read at 4.5:1 or better on ivory; dark mode is unchanged
+        Kit.deepDay = true
+        Crash.install(this, "Abaco")
+    }
 }
 
 /**
@@ -103,6 +109,7 @@ class MainActivity : Activity() {
         // Edge to edge on every Android version (16 on the Fold enforces it; 13 doesn't), so the
         // bars are kept clear once, by the insets below, never twice
         window.setDecorFitsSystemWindows(false)
+        bars()
         entry.set(prefs.getString("expr", "") ?: "")
         entry.angle = if (prefs.getBoolean("rad", false)) Calc.Angle.RAD else Calc.Angle.DEG
         mode = if (prefs.getString("mode", "calc") == "convert") Mode.CONVERT else Mode.CALC
@@ -158,9 +165,19 @@ class MainActivity : Activity() {
             .putString("mem", memory?.toPlainString()).apply()
     }
 
+    /** The clock, battery and gesture bar drawn dark on the light ground and light on the dark one. */
+    private fun bars() {
+        val light = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+        window.insetsController?.setSystemBarsAppearance(if (Kit.dark) 0 else light, light)
+    }
+
     override fun onConfigurationChanged(c: Configuration) {
         super.onConfigurationChanged(c)
+        val wasDark = Kit.dark
         Kit.follow(this)
+        bars()
+        // A sheet is drawn once in its colours: on a change of light it closes rather than stay in the old ones
+        if (wasDark != Kit.dark) openSheet?.dismiss()
         // Only a change the layout depends on rebuilds it. The system also calls here when its
         // taskbar or navigation bar comes and goes; the views already refit themselves for that,
         // and rebuilding would drop a drag or a loading history halfway
@@ -169,9 +186,23 @@ class MainActivity : Activity() {
         render()
     }
 
-    private fun refreshRates() = rates.refresh { t, _ ->
-        runOnUiThread {
-            if (t != null) { table = t; if (mode == Mode.CONVERT && kind == 0) render() }
+    /** A fetch under way, and how the last one ended: the Currency screen says both. */
+    private var fetching = false
+    private var ratesError: String? = null
+    private var onRates: (() -> Unit)? = null
+
+    private fun refreshRates() {
+        if (fetching) return
+        fetching = true
+        onRates?.invoke()
+        rates.refresh { t, err ->
+            runOnUiThread {
+                fetching = false
+                ratesError = if (t == null) err ?: "Couldn't reach the rates" else null
+                if (t != null) table = t
+                onRates?.invoke()
+                if (mode == Mode.CONVERT && kind == 0 && openSheet == null) render()
+            }
         }
     }
 
@@ -183,6 +214,7 @@ class MainActivity : Activity() {
 
     private fun render() {
         drawn = shape()
+        onRates = null
         host.removeAllViews()
         sum = null; answer = null; tape = null; pad = null; memLabel = null; memKeys = null; fromValue = null; toValue = null; rule = null; tipOut = null; past = null; kinds = null
         val content = if (mode == Mode.CALC) calcLayout() else convertLayout()
@@ -207,6 +239,15 @@ class MainActivity : Activity() {
         tape = t
         val keys = Keypad(this, if (main) SCI_ROWS else BASIC_ROWS) { press(it) }.apply {
             label = { id -> keyLabel(id) }
+            say = { id ->
+                when (id) {
+                    "sin" -> if (inverse) "Inverse sine" else null
+                    "cos" -> if (inverse) "Inverse cosine" else null
+                    "tan" -> if (inverse) "Inverse tangent" else null
+                    "Inv" -> if (inverse) "Inverse functions, on" else "Inverse functions, off"
+                    else -> null
+                }
+            }
             aspect = 0.82f
         }
         pad = keys
@@ -215,7 +256,7 @@ class MainActivity : Activity() {
         return when {
             // Cover, upright: one column, the keys at the foot
             !wide -> column().apply {
-                addView(bar(), LinearLayout.LayoutParams(-1, px(48)))
+                addView(bar(48), LinearLayout.LayoutParams(-1, -2))
                 addView(t, LinearLayout.LayoutParams(-1, 0, 1f))
                 addView(readout, LinearLayout.LayoutParams(-1, -2))
                 addView(mem, LinearLayout.LayoutParams(-1, px(48)))
@@ -224,7 +265,7 @@ class MainActivity : Activity() {
             // Cover, turned: history and the sum left, the keys right
             !main -> row().apply {
                 addView(column().apply {
-                    addView(bar(), LinearLayout.LayoutParams(-1, px(48)))
+                    addView(bar(48), LinearLayout.LayoutParams(-1, -2))
                     addView(t, LinearLayout.LayoutParams(-1, 0, 1f))
                     addView(readout, LinearLayout.LayoutParams(-1, -2))
                 }, LinearLayout.LayoutParams(0, -1, 1f).apply { marginEnd = px(12) })
@@ -237,7 +278,7 @@ class MainActivity : Activity() {
             // Main screen, either way round: the head across the top; history in a narrow column
             // on the left; the sum and the scientific keys filling everything else, top to bottom
             else -> column().apply {
-                addView(bar(), LinearLayout.LayoutParams(-1, px(52)))
+                addView(bar(52), LinearLayout.LayoutParams(-1, -2))
                 addView(row().apply {
                     addView(t, LinearLayout.LayoutParams(0, -1, 0.42f).apply { marginEnd = px(16) })
                     addView(column().apply {
@@ -270,17 +311,24 @@ class MainActivity : Activity() {
             setAutoSizeTextTypeUniformWithConfiguration(22, big, 1, TypedValue.COMPLEX_UNIT_SP)
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         }
-        val a = text("", if (main) 28f else 22f, Kit.MUTED, 400).apply { gravity = Gravity.END; isSingleLine = true }
+        // Polite: TalkBack reads the live answer, and what's wrong ("Can't divide by 0") as it appears
+        val a = text("", if (main) 28f else 22f, Kit.MUTED, 400).apply { gravity = Gravity.END; isSingleLine = true; accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
         addView(s, LinearLayout.LayoutParams(-1, px(if (main) 160 else if (wide) 96 else 112)))
         addView(a, LinearLayout.LayoutParams(-1, -2))
         sum = s; answer = a
     }
 
     /** The head: Calculator and Convert, the angle (main screen), and Settings, named in words. */
-    private fun bar(): View = row().apply {
+    private fun bar(tall: Int): View = row().apply {
         gravity = Gravity.CENTER_VERTICAL
         setPadding(px(6), 0, 0, 0)
+        // [tall] dp at least, more if larger text needs it; its words follow larger text to 1.3 times,
+        // so Calculator, Convert and Settings still share one line on the cover
+        minimumHeight = px(tall)
+        val f = capped(this@MainActivity)
+        fun TextView.fit(sp: Float) = setTextSize(TypedValue.COMPLEX_UNIT_DIP, sp * f)
         fun tab(label: String, m: Mode) = text(label, 16f, if (mode == m) Kit.INK else Kit.MUTED, if (mode == m) 500 else 400).apply {
+            fit(16f)
             setPadding(px(8), px(10), px(10), px(10))
             isClickable = true
             contentDescription = label + if (mode == m) ", selected" else ""
@@ -291,6 +339,7 @@ class MainActivity : Activity() {
         addView(tab("Convert", Mode.CONVERT))
         addView(View(context), LinearLayout.LayoutParams(0, 1, 1f))
         if (main && mode == Mode.CALC) addView(text(if (entry.angle == Calc.Angle.DEG) "Deg" else "Rad", 14f, Kit.CHAMPAGNE, 500).apply {
+            fit(14f)
             setPadding(px(12), px(10), px(12), px(10))
             contentDescription = if (entry.angle == Calc.Angle.DEG) "Angles in degrees. Tap for radians" else "Angles in radians. Tap for degrees"
             isClickable = true
@@ -300,12 +349,22 @@ class MainActivity : Activity() {
             }
         })
         addView(text("Settings", 14f, Kit.CHAMPAGNE, 500).apply {
-            setPadding(px(14), px(7), px(14), px(7))
-            background = rounded(0, px(18).toFloat(), Kit.HAIRLINE, px(1))
+            fit(14f)
+            // The pill is drawn as it always was; the word itself stands the bar's full height, 48 dp
+            // or more, so the whole of it answers (and Google's checks measure it so)
+            gravity = Gravity.CENTER
+            setPadding(px(14), 0, px(14), 0)
+            addOnLayoutChangeListener { v, _, t, _, b, _, ot, _, ob ->
+                if (b - t == ob - ot && v.background != null) return@addOnLayoutChangeListener
+                val pill = (v as TextView).lineHeight + px(14)
+                val inset = ((b - t - pill) / 2).coerceAtLeast(0)
+                v.background = android.graphics.drawable.InsetDrawable(rounded(0, px(18).toFloat(), Kit.HAIRLINE, px(1)), 0, inset, 0, inset)
+            }
             isClickable = true
+            contentDescription = "Settings"
             setOnClickListener { Touch.choose(); settings() }
             pressable()
-        }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = px(6); marginEnd = px(4) })
+        }, LinearLayout.LayoutParams(-2, -1).apply { marginStart = px(6); marginEnd = px(4) })
         // The words answer the bar's full height and 48 dp across (Reach)
         Reach.children(this)
     }
@@ -373,8 +432,8 @@ class MainActivity : Activity() {
     /** What M+ and M− take: the answer on screen, or the live answer of the sum being typed. */
     private fun shown(): BigDecimal? = when {
         entry.expr.isEmpty() -> null
-        entry.answered -> runCatching { Calc.eval(entry.expr, entry.angle) }.getOrNull()
-        else -> entry.preview ?: runCatching { Calc.eval(entry.expr, entry.angle) }.getOrNull()
+        entry.answered -> entry.value()
+        else -> entry.preview ?: entry.value()
     }
 
     private fun memoryKey(id: String) {
@@ -445,7 +504,13 @@ class MainActivity : Activity() {
     private val unitKind get() = Units.KINDS.getOrNull(kind - 1)
 
     private fun unitIndex(which: String, k: Kind) = prefs.getInt("${k.name}.$which", if (which == "from") k.from else k.to).coerceIn(0, k.units.size - 1)
-    private fun currency(which: String) = prefs.getString("cur.$which", if (which == "from") "GBP" else "EUR")!!
+    /** The saved currency; one no longer in the day's rates gives way to the pound or the euro, never a false 1:1 rule. */
+    private fun currency(which: String): String {
+        val fallback = if (which == "from") "GBP" else "EUR"
+        val code = prefs.getString("cur.$which", fallback)!!
+        val r = table?.rates ?: return code
+        return if (code in r) code else if (fallback in r) fallback else r.keys.first()
+    }
 
     private fun convertLayout(): View {
         val panel = column()
@@ -466,12 +531,12 @@ class MainActivity : Activity() {
         }
         pad = keys
         return if (!wide) column().apply {
-            addView(bar(), LinearLayout.LayoutParams(-1, px(48)))
+            addView(bar(48), LinearLayout.LayoutParams(-1, -2))
             addView(scroller, LinearLayout.LayoutParams(-1, 0, 1f))
             addView(keys, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(6) })
         } else row().apply {
             addView(column().apply {
-                addView(bar(), LinearLayout.LayoutParams(-1, px(48)))
+                addView(bar(48), LinearLayout.LayoutParams(-1, -2))
                 addView(scroller, LinearLayout.LayoutParams(-1, 0, 1f))
             }, LinearLayout.LayoutParams(0, -1, 1f).apply { marginEnd = px(12) })
             addView(column().apply {
@@ -484,8 +549,8 @@ class MainActivity : Activity() {
 
     private fun unitButton(name: String, symbol: String, which: String): View = row().apply {
         gravity = Gravity.CENTER_VERTICAL
-        addView(text(name, 15f, Kit.CHAMPAGNE, 500))
-        addView(text("  ▾", 12f, Kit.CHAMPAGNE))
+        addView(text(name, 15f, Kit.CHAMPAGNE, 500).apply { setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15f * capped(this@MainActivity)) })
+        addView(text("  ▾", 12f, Kit.CHAMPAGNE).apply { setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12f * capped(this@MainActivity)) })
         setPadding(px(4), px(8), px(8), px(4))
         isClickable = true
         contentDescription = "$name. Change the unit"
@@ -496,8 +561,16 @@ class MainActivity : Activity() {
 
     private fun rulePanel(): View = column().apply {
         if (kind == 0 && (table?.rates?.size ?: 0) < 2) {
+            // The first fetch: what's happening says so, and a failed try says why
+            val state = text("", 14f, Kit.CHAMPAGNE, 500)
+            fun say() {
+                state.text = if (fetching) "Fetching…" else ratesError ?: "Try again"
+                state.setTextColor(if (!fetching && ratesError != null) Kit.WARN else Kit.CHAMPAGNE)
+            }
+            say()
+            onRates = { say() }
             addView(Card(this@MainActivity).apply {
-                row(Row(this@MainActivity, "Rates need a connection once", "Abaco fetches the day's rates from Frankfurter and keeps them, so currency works offline afterwards.", text("Try again", 14f, Kit.CHAMPAGNE, 500)) { refreshRates() })
+                row(Row(this@MainActivity, "Rates need a connection once", "Abaco fetches the day's rates from Frankfurter and keeps them, so currency works offline afterwards.", state) { refreshRates() })
             })
             return@apply
         }
@@ -520,16 +593,19 @@ class MainActivity : Activity() {
         fromValue = text("", 40f, Kit.INK, 350)
         val fromButton = unitButton(fromName.first, fromName.second, "from")
         amount(fromButton, fromValue!!)
-        rule = SlideRule(this@MainActivity) { v -> cin = Entry.plain(BigDecimal(v).round(java.math.MathContext(12))); refreshConvert(fromRule = true) }
+        rule = SlideRule(this@MainActivity) { v -> if (v.isFinite()) { cin = Entry.plain(BigDecimal(v).round(java.math.MathContext(12))); refreshConvert(fromRule = true) } }
+        rule?.spoken = { "${fromValue?.contentDescription}, is ${toValue?.contentDescription}" }
         addView(rule, LinearLayout.LayoutParams(-1, px(if (wide && !main) (if (snug) 62 else 78) else if (snug) 86 else 104)).apply { topMargin = px(if (short) 0 else 6); bottomMargin = px(if (short) 0 else 6) })
         toValue = text("", 40f, Kit.INK, 450)
         val toButton = unitButton(toName.first, toName.second, "to")
         amount(toButton, toValue!!)
         Reach.on(this) { listOf(fromButton, toButton) }
         if (kind == 0) table?.let { t ->
-            val dated = "Rates of ${Rates.shortDate(t.date)} · Frankfurter"
+            // Old rates kept because the refresh failed are said to be old, not passed off as today's
+            val offline = !fetching && ratesError != null && rates.stale(t)
+            val dated = (if (offline) "Offline · rates of " else "Rates of ") + "${Rates.shortDate(t.date)} · Frankfurter"
             val alone = fromName.first == toName.first
-            if (!short || alone) addView(text(dated, 12f, Kit.MUTED).apply { gravity = Gravity.END; setPadding(0, px(if (short) 0 else 4), px(4), 0) })
+            if (!short || alone) addView(text(dated, 12f, if (offline) Kit.WARN else Kit.MUTED).apply { gravity = Gravity.END; setPadding(0, px(if (short) 0 else 4), px(4), 0) })
             if (!alone) {
                 val panel = HistoryPanel(this@MainActivity, fromName.first, toName.first, short, snug, dated, period(), { p -> prefs.edit().putString("cur.period", p.name).apply() }) { loadPast() }
                 past = panel
@@ -574,7 +650,8 @@ class MainActivity : Activity() {
     private fun ratioOffset(): Pair<Double, Double> {
         val zero = converted(BigDecimal.ZERO)?.toDouble() ?: 0.0
         val one = converted(BigDecimal.ONE)?.toDouble() ?: 1.0
-        return (one - zero) to zero
+        val ratio = one - zero
+        return (if (ratio.isFinite() && ratio != 0.0) ratio else 1.0) to (if (zero.isFinite()) zero else 0.0)
     }
 
     private fun inputValue(): BigDecimal = runCatching { BigDecimal(cin.replace('−', '-').ifEmpty { "0" }.trimEnd('.')) }.getOrDefault(BigDecimal.ZERO)
@@ -587,17 +664,26 @@ class MainActivity : Activity() {
         toValue?.text = out?.let { if (kind == 0) Fmt.currency(it) else Fmt.show(it) } ?: "—"
         val (fs, ts) = names().let { it.first.second to it.second.second }
         fromValue?.contentDescription = "${fromValue?.text} $fs"; toValue?.contentDescription = "${toValue?.text} $ts"
-        if (!fromRule) rule?.let { r -> val (ratio, off) = ratioOffset(); r.set(v.toDouble(), ratio, off) }
+        if (!fromRule) rule?.let { r -> val (ratio, off) = ratioOffset(); v.toDouble().takeIf { it.isFinite() }?.let { r.set(it, ratio, off) } }
     }
 
     private fun convertKey(id: String) {
         when (id) {
-            "0", "1", "2", "3", "4", "5", "6", "7", "8", "9" -> if (cin.count { it.isDigit() } < 15) cin = if (cin == "0") id else cin + id
-            "." -> if (!cin.contains('.')) cin = if (cin.isEmpty() || cin == "−") "${cin}0." else "$cin."
-            "⌫" -> cin = cin.dropLast(1)
+            // A value the slide rule left in exponent form (1.02E15) is typed over, never added to:
+            // a digit after it would land in the exponent
+            "0", "1", "2", "3", "4", "5", "6", "7", "8", "9" -> {
+                if (cin.contains('E')) cin = ""
+                if (cin.count { it.isDigit() } < 15) cin = if (cin == "0") id else cin + id
+            }
+            "." -> {
+                if (cin.contains('E')) cin = ""
+                if (!cin.contains('.')) cin = if (cin.isEmpty() || cin == "−") "${cin}0." else "$cin."
+            }
+            "⌫" -> cin = if (cin.contains('E')) "" else cin.dropLast(1)
             "C" -> cin = ""
-            "±" -> cin = if (cin.startsWith("−")) cin.drop(1) else "−$cin"
-            "⇅" -> swap()
+            // A bill is never below nothing, and Tip has nothing to turn round
+            "±" -> { if (kind == 9) { Touch.refuse(); return }; cin = if (cin.startsWith("−")) cin.drop(1) else "−$cin" }
+            "⇅" -> { if (kind == 9) { Touch.refuse(); return }; swap() }
             "use" -> {
                 commit()
                 val r = if (kind == 9) inputValue().let { Tip.of(it, BigDecimal(tipPercent), people).each } else converted(inputValue())
@@ -671,7 +757,8 @@ class MainActivity : Activity() {
             LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(if (short) 8 else 6) - px(REACH_PAD); bottomMargin = -px(REACH_PAD) })
         addView(row().apply {
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, px(if (short) 6 else 10), 0, 0)
+            // 2 dp kept below and beside, so the steppers' 48 dp (a 44 dp ring) isn't clipped at the row's edge
+            setPadding(0, px(if (short) 6 else 10), px(2), px(2))
             addView(eyebrow("Split between"), LinearLayout.LayoutParams(0, -2, 1f))
             val n = text("$people", 20f, Kit.INK, 450).apply { gravity = Gravity.CENTER; contentDescription = "$people people" }
             fun step(s: String, d: Int, say: String) = text(s, 22f, Kit.CHAMPAGNE, 500).apply {
@@ -729,9 +816,17 @@ class MainActivity : Activity() {
         s = Sheet.show(this, title, onClose = {
             back?.let { onBackInvokedDispatcher.unregisterOnBackInvokedCallback(it) }
             back = null
-            if (openSheet === s) openSheet = null
+            if (openSheet === s) { openSheet = null; host.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO }
         }) { built -> build(built) }
         openSheet = s
+        // TalkBack stays in the sheet: the calculator behind is hidden from it, and the shade over
+        // it is named for what a tap there does
+        host.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        (host.parent as? ViewGroup)?.let { content ->
+            (0 until content.childCount).map { content.getChildAt(it) }
+                .firstOrNull { it !== host && it.javaClass == View::class.java && it.isClickable }
+                ?.contentDescription = "Close"
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             back = OnBackInvokedCallback { s.dismiss() }.also {
                 onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, it)
@@ -762,14 +857,25 @@ class MainActivity : Activity() {
             b.addView(Segmented(this, listOf("Degrees", "Radians"), if (entry.angle == Calc.Angle.DEG) 0 else 1) { i ->
                 entry.angle = if (i == 0) Calc.Angle.DEG else Calc.Angle.RAD
                 if (mode == Mode.CALC) { refreshSum(); host.post { render() } }
-            }, LinearLayout.LayoutParams(-1, px(48)).apply { topMargin = px(8); bottomMargin = px(16) })
+            }, LinearLayout.LayoutParams(-1, lineDp(48)).apply { topMargin = px(8); bottomMargin = px(16) })
             b.addView(eyebrow("Currency rates"))
             val t = table
             val note = text("Refresh", 14f, Kit.CHAMPAGNE, 500)
-            val r = Row(this, if (t != null) "Rates of ${Rates.shortDate(t.date)}" else "No rates yet",
+            lateinit var r: Row
+            r = Row(this, if (t != null) "Rates of ${Rates.shortDate(t.date)}" else "No rates yet",
                 "From Frankfurter (frankfurter.dev): reference rates blended from central banks, refreshed once a day, and the past year of the pair on screen. Only the currency codes are sent, never your amounts. Abaco's only use of the internet.", note) {
                 note.text = "Fetching…"
-                rates.refresh { nt, err -> runOnUiThread { if (nt != null) { table = nt; note.text = "Updated" } else note.text = err ?: "Try again" } }
+                rates.refresh { nt, err ->
+                    runOnUiThread {
+                        ratesError = if (nt == null) err ?: "Couldn't reach the rates" else null
+                        if (nt != null) {
+                            table = nt; note.text = "Updated"
+                            r.titleView.text = "Rates of ${Rates.shortDate(nt.date)}"
+                        } else note.text = ratesError
+                        // The Currency screen behind the sheet takes the new rates at once
+                        if (mode == Mode.CONVERT && kind == 0) render()
+                    }
+                }
             }
             b.addView(Card(this).apply { row(r) }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(8); bottomMargin = px(16) })
             b.addView(eyebrow("History"))
@@ -781,9 +887,16 @@ class MainActivity : Activity() {
             b.addView(eyebrow("Feel"))
             b.addView(Segmented(this, Touch.Strength.values().map { it.label }, Touch.strength.ordinal) { i ->
                 Touch.set(this, Touch.Strength.values()[i]); Touch.sample()
-            }, LinearLayout.LayoutParams(-1, px(48)).apply { topMargin = px(8) })
+            }, LinearLayout.LayoutParams(-1, lineDp(48)).apply { topMargin = px(8) })
             b.addView(text(if (Touch.silenced(this)) "Touch vibration is switched off on this phone, so Abaco is silent too. Turn it on in the phone's Sounds and vibration settings."
                 else "How firmly the keys, the slide rule and the history line answer. The phone's own touch vibration strength applies on top.", 13f, Kit.MUTED).apply { setPadding(px(4), px(8), px(4), 0) })
+            // Google asks every app to link its policy from inside the app
+            b.addView(eyebrow("Privacy"), LinearLayout.LayoutParams(-2, -2).apply { topMargin = px(16) })
+            b.addView(Card(this).apply {
+                row(Row(this@MainActivity, "Privacy policy", "No account, no adverts, no tracking. Only currency codes ever leave the phone.", text("Open", 14f, Kit.CHAMPAGNE, 500)) {
+                    runCatching { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(PRIVACY))) }
+                })
+            }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(8) })
         }
     }
 
@@ -833,6 +946,8 @@ class MainActivity : Activity() {
     }
 
     companion object {
+        const val PRIVACY = "https://cerniera-studio.github.io/privacy/abaco.html"
+
         val BASIC_ROWS = listOf(
             listOf("C", "⌫", "%", "÷"),
             listOf("7", "8", "9", "×"),

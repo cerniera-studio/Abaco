@@ -20,6 +20,17 @@ clear=$(grep "usesCleartextTraffic" manifest.txt || true)
 if [ -z "$clear" ] || echo "$clear" | grep -qiE "true|0xffffffff"; then fail "unencrypted connections aren't refused"; fi
 grep -q "dataExtractionRules" manifest.txt || fail "no backup rules"
 ls app/build/outputs/bundle/release/*.aab > /dev/null || fail "no bundle was built"
+# Nothing of the Kit's family parts merged in (27 Dec 2026 audit): no lookups of other apps, no service
+# but the Quick Settings tile, and none of Partenza's calendar, place or TomTom code left in the dex
+if grep -q "E: queries" manifest.txt; then fail "a <queries> block was merged in"; fi
+services=$(grep -A2 "E: service" manifest.txt | sed -n 's/.*android:name(0x01010003)="\([^"]*\)".*/\1/p' | sort -u | paste -sd' ')
+[ "$services" = "com.cerniera.abaco.AbacoTile" ] || fail "unexpected services: $services"
+unzip -p "$APK" 'classes*.dex' > dex.bin
+if grep -aqiE "api\.tomtom\.com|CalendarContract|getCurrentLocation" dex.bin; then fail "Partenza's calendar or location code is in the build"; fi
+# With the upload key in the secrets, the bundle must come out signed with it
+if [ -n "${RELEASE_STORE_FILE:-}" ]; then
+  jarsigner -verify app/build/outputs/bundle/release/*.aab > /dev/null 2>&1 || fail "the bundle isn't signed"
+fi
 
 if "$BT/apksigner" verify "$APK" > /dev/null 2>&1; then cp "$APK" play-test.apk; else
   keytool -genkeypair -keystore throwaway.jks -storepass throwaway -keypass throwaway -alias t -keyalg RSA -validity 2 -dname CN=test 2>/dev/null

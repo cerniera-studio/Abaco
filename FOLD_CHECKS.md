@@ -41,3 +41,14 @@ Things the emulator can't show, checked by hand on the Galaxy Z Fold 8 Ultra. Of
 - [x] Share and Clear in the tape's head answer a tap a little below the words, once woken; a tap there when they're hidden still wakes them
 - [x] The Tip screen's − and + rings look as before and answer a slightly wider tap
 - [x] Calculator, Convert, Deg and Settings in the head answer a tap anywhere in the bar's height near them
+
+## The Play audit (27 Dec 2026)
+
+- [ ] Phone in Light mode: the clock, battery and gesture bar are dark and easy to read over Abaco
+- [ ] Light mode: champagne words (Settings, Deg, M+, the scientific keys, Share, Clear) read clearly, a shade deeper than before
+- [ ] 1 ÷ 3 =, then × 3 = gives 1
+- [ ] Share and Clear sit in a slightly taller head; tapping the top line of the history uses that line, never Clear
+- [ ] A quick press where Clear hides (before it shows) never clears the history
+- [ ] Settings, Privacy: Privacy policy opens the policy page in the browser
+- [ ] Phone's font size at its largest: the head, the converter pills, the past-year panel and the currency search all fit, nothing cut (cover and main screen, both ways round)
+- [ ] Tip: ± and ⇅ do nothing (a refusing tick), so the bill can't go below nothing

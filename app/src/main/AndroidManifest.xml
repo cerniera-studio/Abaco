@@ -1,9 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <!-- Currency rates from Frankfurter, once a day: Abaco's only use of the network -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.VIBRATE" />
+
+    <!-- The Kit's family parts (Partenza's calendar and travel times, Cielo's rain, the widgets'
+         look, Solco's still) are for the apps that host them. None reaches Abaco: their service and
+         lookups are taken out here, so the shrinker drops their code from the Play build too -->
+    <queries tools:node="remove" />
 
     <application
         android:name=".AbacoApp"
@@ -45,5 +51,7 @@
                 <action android:name="android.service.quicksettings.action.QS_TILE" />
             </intent-filter>
         </service>
+
+        <service android:name="com.cerniera.kit.PartenzaJob" tools:node="remove" />
     </application>
 </manifest>

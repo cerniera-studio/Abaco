@@ -63,10 +63,11 @@ class HistoryPanel(ctx: Context, private val from: String, private val to: Strin
                 addView(LinearLayout(context).apply {
                     orientation = HORIZONTAL; gravity = Gravity.CENTER
                     addView(name, LayoutParams(-2, -1)); addView(move, LayoutParams(-2, -1).apply { marginStart = context.px(if (snug) 3 else 5) })
-                }, LayoutParams(-1, context.px(18)))
-                addView(value, LayoutParams(-1, context.px(22)))
+                }, LayoutParams(-1, context.lineDp(18)))
+                addView(value, LayoutParams(-1, context.lineDp(22)))
             } else {
-                addView(name, LayoutParams(-1, context.px(16))); addView(value, LayoutParams(-1, context.px(20))); addView(move, LayoutParams(-1, context.px(16)))
+                // Each line's height grows with the phone's text size, so nothing is cut
+                addView(name, LayoutParams(-1, context.lineDp(16))); addView(value, LayoutParams(-1, context.lineDp(20))); addView(move, LayoutParams(-1, context.lineDp(16)))
             }
             value.setAutoSizeTextTypeUniformWithConfiguration(9, 15, 1, TypedValue.COMPLEX_UNIT_SP)
             if (!short) name.setAutoSizeTextTypeUniformWithConfiguration(9, 12, 1, TypedValue.COMPLEX_UNIT_SP) else { name.textSize = if (snug) 10f else 11.5f; move.textSize = if (snug) 10f else 11.5f }
@@ -89,8 +90,10 @@ class HistoryPanel(ctx: Context, private val from: String, private val to: Strin
             orientation = HORIZONTAL
             addView(head, LayoutParams(0, -1, 1f))
             addView(context.text(dated, 12f, Kit.MUTED).apply { isSingleLine = true; setPadding(context.px(8), 0, context.px(4), 0) }, LayoutParams(-2, -1))
-        }, LayoutParams(-1, context.px(18)))
-        else addView(head, LayoutParams(-1, context.px(18)))
+        }, LayoutParams(-1, -2))
+        else addView(head, LayoutParams(-1, -2))
+        head.gravity = Gravity.CENTER_VERTICAL
+        head.minimumHeight = context.lineDp(18)
         line.minimumHeight = context.px(if (short) 36 else if (snug) 44 else 78)
         addView(line, LayoutParams(-1, 0, 1f).apply { topMargin = context.px(2); bottomMargin = context.px(4) })
         val row = LinearLayout(context).apply { orientation = HORIZONTAL }
@@ -99,19 +102,21 @@ class HistoryPanel(ctx: Context, private val from: String, private val to: Strin
         waiting()
     }
 
-    fun waiting() { head.text = "Fetching the past year…"; head.setTextColor(Kit.MUTED); head.setOnClickListener(null); head.isClickable = false }
+    fun waiting() { head.text = "Fetching the past year…"; head.setTextColor(Kit.MUTED); head.setOnClickListener(null); head.isClickable = false; head.minimumHeight = context.lineDp(18) }
 
     fun failed() {
         if (series != null) return
         head.text = "The past year needs a connection. Try again"
         head.setTextColor(Kit.CHAMPAGNE)
+        // A line that can be tapped is a full 48 dp to tap
+        head.minimumHeight = context.px(48)
         head.setOnClickListener { Touch.choose(); waiting(); retry() }
     }
 
     fun show(s: Series) {
         series = s
         per = s.latest?.let { Quote.per(it.value) } ?: 1L
-        head.setOnClickListener(null); head.isClickable = false
+        head.setOnClickListener(null); head.isClickable = false; head.minimumHeight = context.lineDp(18)
         cells.forEach { c ->
             val a = s.start(c.p)
             c.value.text = a?.let { quoted(it.value) } ?: "—"

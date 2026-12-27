@@ -21,12 +21,20 @@ object Calc {
     enum class Angle { DEG, RAD }
 
     /** Evaluates [expr] as typed on the keys. Throws [Problem] with a message fit to show. */
-    fun eval(expr: String, angle: Angle = Angle.DEG): BigDecimal {
+    fun eval(expr: String, angle: Angle = Angle.DEG): BigDecimal = try {
         val p = Parser(Lexer.lex(expr), angle)
         val v = p.expression()
         if (!p.done()) throw Problem("Check the sum")
-        return v.n.round(MC)
+        v.n.round(MC)
+    } catch (e: ArithmeticException) {
+        // An exponent past BigDecimal's own limit (10^9999, then ^9999, then ^100): a word, never a crash
+        throw Problem("Out of range")
+    } catch (e: NumberFormatException) {
+        throw Problem("Check the sum")
     }
+
+    /** Beyond this the exact degree checks would expand the number digit by digit; doubles answer instead. */
+    private val EXACT_LIMIT = BigDecimal("1E15")
 
     /** The live answer while typing: null when there's nothing worth showing yet. */
     fun preview(expr: String, angle: Angle = Angle.DEG): BigDecimal? {
@@ -200,7 +208,7 @@ object Calc {
                 "sin" -> exactTrig(x, 0) ?: Math.sin(d * toRad)
                 "cos" -> exactTrig(x, 90) ?: Math.cos(d * toRad)
                 "tan" -> {
-                    if (angle == Angle.DEG && x.remainder(BigDecimal(180)).abs().compareTo(BigDecimal(90)) == 0) throw Problem("Not defined")
+                    if (angle == Angle.DEG && x.abs() < EXACT_LIMIT && x.remainder(BigDecimal(180)).abs().compareTo(BigDecimal(90)) == 0) throw Problem("Not defined")
                     (exactTrig(x, 0)?.let { s -> exactTrig(x, 90)?.let { c -> if (c == 0.0) throw Problem("Not defined") else s / c } }) ?: Math.tan(d * toRad)
                 }
                 "asin", "acos" -> {
@@ -221,7 +229,7 @@ object Calc {
 
         /** sin and cos at whole multiples of 30° (degrees only) are exact: no 1.2E−16 for sin 180°. */
         fun exactTrig(x: BigDecimal, shift: Int): Double? {
-            if (angle != Angle.DEG) return null
+            if (angle != Angle.DEG || x.abs() >= EXACT_LIMIT) return null
             val deg = x.add(BigDecimal(shift))
             if (deg.remainder(BigDecimal(30)).signum() != 0) return null
             val k = deg.divide(BigDecimal(30)).toBigInteger().mod(BigInteger.valueOf(12)).toInt()
@@ -260,7 +268,9 @@ object Fmt {
     fun show(v: BigDecimal, places: Int = 10): String {
         if (v.signum() == 0) return "0"
         val a = v.abs()
-        if (a >= BigDecimal("1E15") || a < BigDecimal("1E-9")) {
+        // Exponent form for the very large, and for the small whenever ten places would drop its
+        // figures (below 0.00001, where fewer than six would show): 1.23456789E−9 keeps all nine, where 0.0000000012 kept two
+        if (a >= BigDecimal("1E15") || (a < BigDecimal("1E-5") && a.stripTrailingZeros().scale() > places)) {
             val r = v.round(MathContext(10)).stripTrailingZeros()
             val exp = r.precision() - r.scale() - 1
             val mant = r.movePointLeft(exp).stripTrailingZeros().toPlainString()
@@ -268,6 +278,15 @@ object Fmt {
         }
         val r = v.setScale(places, RoundingMode.HALF_UP).round(MathContext(15)).stripTrailingZeros()
         return group(if (r.scale() < 0) r.setScale(0).toPlainString() else r.toPlainString())
+    }
+
+    /** Every figure kept (34), in exponent form the keys can read back: carries an answer on exactly. */
+    fun exact(v: BigDecimal): String {
+        if (v.signum() == 0) return "0"
+        val r = v.round(Calc.MC).stripTrailingZeros()
+        val exp = r.precision() - r.scale() - 1
+        val mant = r.movePointLeft(exp).stripTrailingZeros().toPlainString()
+        return "${mant}E$exp".replace("-", "−")
     }
 
     /** Money: two places, grouped. */

@@ -70,6 +70,32 @@ class CalcTest {
         assertEquals("3", Fmt.show(Calc.eval("1.5E−20×2E20")))
         assertEquals("21.35", Fmt.money(BigDecimal("21.349")))
     }
+
+    // From the Play audit (27 Dec 2026)
+    @Test fun auditEdges() {
+        // Powers past BigDecimal's own exponent limit are a word, not a crash
+        assertEquals("Out of range", problem("1E99980001^100"))
+        // Exact degree checks give way on enormous angles rather than expand them digit by digit
+        assertEquals("Out of range", problem("sin(1E99980001)"))
+        assertEquals("Out of range", problem("tan(1E99980001)"))
+        // Small answers keep their figures
+        assertEquals("1.23456789E−9", Fmt.show(Calc.eval("123456789÷100000000000000000")))
+        assertEquals("0.0002777778", Fmt.show(BigDecimal.ONE.divide(BigDecimal(3600), Calc.MC)))
+        assertEquals("0.000001", Fmt.show(BigDecimal("0.000001")))
+        // The exact form reads back through the keys
+        val third = BigDecimal.ONE.divide(BigDecimal(3), Calc.MC)
+        assertEquals(third, Calc.eval(Fmt.exact(third)))
+    }
+
+    @Test fun ratesAndDates() {
+        assertNull(Money.convert(BigDecimal.ONE, BigDecimal.ZERO, BigDecimal.ONE))
+        assertNull(Rates.usable("0"))
+        assertNull(Rates.usable("-1.2"))
+        assertNull(Rates.usable("abc"))
+        assertEquals(BigDecimal("1.27"), Rates.usable("1.27"))
+        assertEquals("3 Dec", Rates.shortDate("2026-12-03", 2026))
+        assertEquals("3 Dec 2025", Rates.shortDate("2025-12-03", 2026))
+    }
 }
 
 class UnitsTest {
@@ -99,8 +125,8 @@ class UnitsTest {
 
     @Test fun money() {
         // £10 at GBP 1, USD 1.27, EUR 1.16: $12.70, and €11.60 back to £10
-        assertEquals("12.7", Fmt.show(Money.convert(BigDecimal(10), BigDecimal.ONE, BigDecimal("1.27"))))
-        assertEquals("10", Fmt.show(Money.convert(BigDecimal("11.6"), BigDecimal("1.16"), BigDecimal.ONE)))
+        assertEquals("12.7", Fmt.show(Money.convert(BigDecimal(10), BigDecimal.ONE, BigDecimal("1.27"))!!))
+        assertEquals("10", Fmt.show(Money.convert(BigDecimal("11.6"), BigDecimal("1.16"), BigDecimal.ONE)!!))
     }
 
     @Test fun tip() {
@@ -109,5 +135,7 @@ class UnitsTest {
         val s = Tip.of(BigDecimal("100"), BigDecimal("12.5"), 3)
         assertEquals("112.50", Fmt.money(s.total)); assertEquals("37.50", Fmt.money(s.each))
         assertEquals("33.34", Fmt.money(Tip.of(BigDecimal("100"), BigDecimal.ZERO, 3).each))
+        // A bill is never below nothing
+        assertEquals("0.00", Fmt.money(Tip.of(BigDecimal("-100"), BigDecimal("15"), 3).each))
     }
 }
