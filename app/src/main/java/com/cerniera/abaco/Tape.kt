@@ -176,5 +176,5 @@ class TapeView(private val ctx: Context, private val use: (Line) -> Unit, privat
     private companion object { const val HEAD = 48 }
 
     /** Concentrato: typing fast quiets the tape to a trace. */
-    fun hush(h: Float) { scroll.alpha = 1f - 0.8f * h; empty.alpha = 1f - h }
+    fun hush(h: Float) { scroll.alpha = 1f - 0.8f * h; title.alpha = 1f - 0.8f * h; empty.alpha = 1f - h }
 }
