@@ -990,7 +990,12 @@ class MainActivity : Activity() {
                 "\"origin\": [${o[0]}, ${o[1]}], \"view\": [${root.width}, ${root.height}], " +
                 "\"insets\": [${inset?.left ?: 0}, ${inset?.top ?: 0}, ${inset?.right ?: 0}, ${inset?.bottom ?: 0}], " +
                 "\"keyRow\": ${pad?.let { it.height / (if (mode == Mode.CALC) (if (main) SCI_ROWS else BASIC_ROWS).size else CONVERT_ROWS.size) } ?: 0}, \"parts\": {$boxes}}"
-            runCatching { java.io.File(filesDir, "layout.json").writeText(json.dropLast(1) + ", \"faults\": ${faults(root)}}") }
+            // Whole or not at all: the test may read it while a tighter redraw writes it again
+            runCatching {
+                val part = java.io.File(filesDir, "layout.json.part")
+                part.writeText(json.dropLast(1) + ", \"faults\": ${faults(root)}}")
+                part.renameTo(java.io.File(filesDir, "layout.json"))
+            }
         }
     }
 
