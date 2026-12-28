@@ -60,14 +60,29 @@ class HistoryPanel(ctx: Context, private val from: String, private val to: Strin
             listOf(name, value, move).forEach { v -> v.gravity = Gravity.CENTER; v.maxLines = 1; v.setLineSpacing(0f, 1f) }
             // The turned cover is short: the change sits beside the period, not beneath the rate
             if (short) {
-                addView(LinearLayout(context).apply {
+                // Period and change share a line, centred together; in a cell too narrow for both at
+                // full size (a small phone turned), the change steps down in size until it fits whole
+                addView(object : LinearLayout(context) {
+                    override fun onMeasure(w: Int, h: Int) {
+                        super.onMeasure(w, h)
+                        val room = MeasureSpec.getSize(w) - paddingLeft - paddingRight
+                        fun over() = name.paint.measureText(name.text.toString()) + move.paint.measureText(move.text.toString()) + context.px(if (snug) 3 else 5) > room
+                        var guard = 0
+                        while (over() && move.textSize > context.resources.displayMetrics.scaledDensity * 8f && guard++ < 12) {
+                            move.setTextSize(TypedValue.COMPLEX_UNIT_PX, move.textSize * 0.9f)
+                            super.onMeasure(w, h)
+                        }
+                        // Still too narrow: the period in the trader's shorthand (1D, 1W, 1M, 6M, 1Y)
+                        if (over() && name.text != p.code) { name.text = p.code; super.onMeasure(w, h) }
+                    }
+                }.apply {
                     orientation = HORIZONTAL; gravity = Gravity.CENTER
-                    addView(name, LayoutParams(-2, -1)); addView(move, LayoutParams(-2, -1).apply { marginStart = context.px(if (snug) 3 else 5) })
-                }, LayoutParams(-1, context.lineDp(18)))
+                    addView(name, LayoutParams(-2, -2)); addView(move, LayoutParams(-2, -2).apply { marginStart = context.px(if (snug) 3 else 5) })
+                }, LayoutParams(-1, -2))
                 addView(value, LayoutParams(-1, context.lineDp(22)))
             } else {
                 // Each line's height grows with the phone's text size, so nothing is cut
-                addView(name, LayoutParams(-1, context.lineDp(16))); addView(value, LayoutParams(-1, context.lineDp(20))); addView(move, LayoutParams(-1, context.lineDp(16)))
+                addView(name, LayoutParams(-1, context.lineDp(16))); addView(value, LayoutParams(-1, context.lineDp(20))); addView(move, LayoutParams(-1, -2))
             }
             value.setAutoSizeTextTypeUniformWithConfiguration(9, 15, 1, TypedValue.COMPLEX_UNIT_SP)
             if (!short) name.setAutoSizeTextTypeUniformWithConfiguration(9, 12, 1, TypedValue.COMPLEX_UNIT_SP) else { name.textSize = if (snug) 10f else 11.5f; move.textSize = if (snug) 10f else 11.5f }
@@ -102,6 +117,10 @@ class HistoryPanel(ctx: Context, private val from: String, private val to: Strin
         waiting()
     }
 
+    /** Only the figures: the line gives way where a phone is too short for both. */
+    private var figures = false
+    fun figuresOnly() { figures = true; line.visibility = GONE }
+
     fun waiting() { head.text = "Fetching the past year…"; head.setTextColor(Kit.MUTED); head.setOnClickListener(null); head.isClickable = false; head.minimumHeight = context.lineDp(18) }
 
     fun failed() {
@@ -117,6 +136,8 @@ class HistoryPanel(ctx: Context, private val from: String, private val to: Strin
         series = s
         per = s.latest?.let { Quote.per(it.value) } ?: 1L
         head.setOnClickListener(null); head.isClickable = false; head.minimumHeight = context.lineDp(18)
+        // Figures alone: once they're in, the heading's low and high give way too (the figures say it)
+        if (figures) head.visibility = GONE
         cells.forEach { c ->
             val a = s.start(c.p)
             c.value.text = a?.let { quoted(it.value) } ?: "—"

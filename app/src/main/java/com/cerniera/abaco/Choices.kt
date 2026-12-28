@@ -19,14 +19,15 @@ import com.cerniera.kit.text
  * cover. The names share one size, drawn in together if a narrow window needs it.
  */
 @SuppressLint("ViewConstructor")
-class Choices(ctx: Context, options: List<String>, private var index: Int, private val low: Boolean, private val picked: (Int) -> Unit) : ViewGroup(ctx) {
+class Choices(ctx: Context, options: List<String>, private var index: Int, private val low: Boolean, slim: Boolean = false, private val picked: (Int) -> Unit) : ViewGroup(ctx) {
     // Larger text is followed to 1.3 times, as far as two rows of five can hold; the pills grow with it
     private val size = 14f * capped(ctx)
     private val gap = ctx.px(6)
     /** Clear room above and below the pills for their 48 dp reach (see Reach); callers' margins give it back. */
     private val pad = REACH_PAD.let { ctx.px(it) }
     private val paint = Paint().apply { typeface = Kit.sans(ctx, 500); textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, size, ctx.resources.displayMetrics) }
-    private val tall = maxOf(ctx.px(40), (paint.fontSpacing + ctx.px(16)).toInt())
+    // Slim where a phone is short for room: 32 dp pills, still answering 48 dp through their reach
+    private val tall = if (slim) maxOf(ctx.px(32), (paint.fontSpacing + ctx.px(10)).toInt()) else maxOf(ctx.px(40), (paint.fontSpacing + ctx.px(16)).toInt())
     private val widths = options.map { paint.measureText(it) }
     private var plan = Grid.Plan(1, 1, 1f)
 

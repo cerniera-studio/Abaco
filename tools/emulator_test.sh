@@ -80,3 +80,6 @@ adb shell settings put system user_rotation 0; adb shell wm size reset; adb shel
 start --es open calc
 adb logcat -d > app-log.txt
 if crashed; then echo "::error::Abaco crashed"; exit 1; fi
+# Anything cut, crowded or out of view on any phone fails the build (28 Dec 2026): passing on the
+# Fold alone isn't passing
+if grep -q "::error::" shapes.txt; then echo "::error::$(grep -c '::error::' shapes.txt) layout faults across the phones, see shapes.txt"; exit 1; fi

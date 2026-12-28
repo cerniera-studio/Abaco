@@ -210,11 +210,26 @@ class MainActivity : Activity() {
     // ---- Layout -------------------------------------------------------------------------------
 
     /** Everything the choice of layout, its sizes and its colours come from. */
-    private fun shape() = listOf(main, wide, Kit.dark, resources.configuration.densityDpi, resources.configuration.fontScale)
+    private fun shape() = listOf(main, wide, Kit.dark, resources.configuration.densityDpi, resources.configuration.fontScale,
+        resources.configuration.screenWidthDp, resources.configuration.screenHeightDp)
     private var drawn: List<Any> = emptyList()
 
+    /**
+     * How far each screen has had to tighten to fit this phone (28 Dec 2026). Every screen is drawn
+     * at its fullest first; if anything would be cut or would need scrolling, it is drawn again a
+     * step tighter, up to four: closer rows, shorter keys, the past year as its figures alone, a
+     * smaller slide rule. Kept per screen until the phone's shape, text size or colours change.
+     */
+    private val fits = HashMap<String, Int>()
+    private var level = 0
+    private var convScroll: ScrollView? = null
+
     private fun render() {
+        if (drawn != shape()) fits.clear()
         drawn = shape()
+        val key = "$mode/${if (mode == Mode.CONVERT) kind else 0}"
+        level = fits[key] ?: 0
+        convScroll = null
         onRates = null
         host.removeAllViews()
         sum = null; answer = null; tape = null; pad = null; memLabel = null; memKeys = null; fromValue = null; toValue = null; rule = null; tipOut = null; past = null; kinds = null
@@ -228,7 +243,28 @@ class MainActivity : Activity() {
         content.requestApplyInsets()
         if (mode == Mode.CALC) refreshSum() else refreshConvert()
         record(content)
+        content.post { fit(content, key) }
     }
+
+    /** After layout: if this screen doesn't fit the phone, it is drawn again a step tighter. */
+    private fun fit(content: View, key: String) {
+        if (host.childCount == 0 || host.getChildAt(0) !== content || content.height == 0) return
+        if (level < 4 && overflows(content)) { fits[key] = level + 1; render() }
+    }
+
+    private fun overflows(content: View): Boolean {
+        convScroll?.let { s -> if (s.childCount > 0 && s.getChildAt(0).height > s.height + 2) return true }
+        past?.let { p -> if (p.childCount > 0 && p.getChildAt(p.childCount - 1).bottom > p.height + 2) return true }
+        val keys = pad ?: return false
+        val k = IntArray(2).also { keys.getLocationInWindow(it) }
+        val c = IntArray(2).also { content.getLocationInWindow(it) }
+        if (k[1] + keys.height > c[1] + content.height - content.paddingBottom + 2) return true
+        // The upright calculator: the keys may not squeeze the history out of sight
+        return mode == Mode.CALC && !wide && (tape?.height ?: 0) < px(40)
+    }
+
+    /** The keys' height for their width at this level of tightness, never under 48 dp a row. */
+    private fun aspectFor(base: Float, floor: Float) = (base - 0.07f * level).coerceAtLeast(floor)
 
     private fun column() = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     private fun row() = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -249,7 +285,7 @@ class MainActivity : Activity() {
                     else -> null
                 }
             }
-            aspect = 0.82f
+            aspect = aspectFor(0.82f, 0.6f)
         }
         pad = keys
         val mem = memoryRow()
@@ -517,10 +553,11 @@ class MainActivity : Activity() {
 
     private fun convertLayout(): View {
         val panel = column()
-        kinds = Choices(this, kindNames, kind, wide && !main) { i -> kind = i; cin = if (i == 9) "" else "1"; render() }
-        panel.addView(kinds, LinearLayout.LayoutParams(-1, -2).apply { val tight = wide && !main && kind == 0; topMargin = px(if (tight) 0 else 4) - px(REACH_PAD); bottomMargin = px(if (tight) 4 else 10) - px(REACH_PAD) })
+        kinds = Choices(this, kindNames, kind, wide && !main, slim = level >= 3) { i -> kind = i; cin = if (i == 9) "" else "1"; render() }
+        panel.addView(kinds, LinearLayout.LayoutParams(-1, -2).apply { val tight = wide && !main && kind == 0; topMargin = px(if (tight) REACH_PAD else 4) - px(REACH_PAD); bottomMargin = px(if (tight || level >= 2) 4 else 10) - px(REACH_PAD) })
         if (kind == 9) panel.addView(tipPanel()) else panel.addView(rulePanel(), LinearLayout.LayoutParams(-1, 0, 1f))
         val scroller = ScrollView(this).apply { isVerticalScrollBarEnabled = false; overScrollMode = View.OVER_SCROLL_NEVER; isFillViewport = true; addView(panel) }
+        convScroll = scroller
         val keys = Keypad(this, CONVERT_ROWS) { press(it) }.apply {
             label = { id -> if (id == "use") "Use" else id }
             look = { id ->
@@ -530,7 +567,7 @@ class MainActivity : Activity() {
                     else -> Keypad.Look.FN
                 }
             }
-            aspect = 0.72f
+            aspect = aspectFor(0.72f, 0.56f)
         }
         pad = keys
         return if (!wide) column().apply {
@@ -581,9 +618,10 @@ class MainActivity : Activity() {
         // The turned cover is short: with the past year to fit as well, each currency and its amount share a line
         val short = wide && !main && kind == 0
         // On the upright cover too, where the converters now stand in two rows above
-        val shared = !main && kind == 0
+        // and on any phone short for room, every converter
+        val shared = !main && (kind == 0 || level >= 2)
         // A cover shorter than the Fold's (an S22 Ultra) gives up a little everywhere, so the past still fits
-        val snug = !main && kind == 0 && resources.configuration.screenHeightDp < (if (wide) 400 else 860)
+        val snug = !main && (level >= 1 || kind == 0 && resources.configuration.screenHeightDp < (if (wide) 400 else 860))
         fun amount(button: View, value: TextView) {
             value.apply { gravity = Gravity.END or Gravity.CENTER_VERTICAL; maxLines = 1; setAutoSizeTextTypeUniformWithConfiguration(18, if (short) 32 else 40, 1, TypedValue.COMPLEX_UNIT_SP) }
             if (shared) addView(row().apply {
@@ -598,7 +636,7 @@ class MainActivity : Activity() {
         amount(fromButton, fromValue!!)
         rule = SlideRule(this@MainActivity) { v -> if (v.isFinite()) { cin = Entry.plain(BigDecimal(v).round(java.math.MathContext(12))); refreshConvert(fromRule = true) } }
         rule?.spoken = { "${fromValue?.contentDescription}, is ${toValue?.contentDescription}" }
-        addView(rule, LinearLayout.LayoutParams(-1, px(if (wide && !main) (if (snug) 62 else 78) else if (snug) 86 else 104)).apply { topMargin = px(if (short) 0 else 6); bottomMargin = px(if (short) 0 else 6) })
+        addView(rule, LinearLayout.LayoutParams(-1, px(if (level >= 4) 50 else if (level >= 3) 56 else if (wide && !main) (if (snug) 62 else 78) else if (snug) 86 else 104)).apply { topMargin = px(if (short || level >= 3) 0 else 6); bottomMargin = px(if (short || level >= 3) 0 else 6) })
         toValue = text("", 40f, Kit.INK, 450)
         val toButton = unitButton(toName.first, toName.second, "to")
         amount(toButton, toValue!!)
@@ -608,11 +646,13 @@ class MainActivity : Activity() {
             val offline = !fetching && ratesError != null && rates.stale(t)
             val dated = (if (offline) "Offline · rates of " else "Rates of ") + "${Rates.shortDate(t.date)} · Frankfurter"
             val alone = fromName.first == toName.first
-            if (!short || alone) addView(text(dated, 12f, if (offline) Kit.WARN else Kit.MUTED).apply { gravity = Gravity.END; setPadding(0, px(if (short) 0 else 4), px(4), 0) })
+            if ((!short || alone) && level < 3) addView(text(dated, 12f, if (offline) Kit.WARN else Kit.MUTED).apply { gravity = Gravity.END; setPadding(0, px(if (short) 0 else 4), px(4), 0) })
             if (!alone) {
                 val panel = HistoryPanel(this@MainActivity, fromName.first, toName.first, short, snug, dated, period(), { p -> prefs.edit().putString("cur.period", p.name).apply() }) { loadPast() }
                 past = panel
-                addView(panel, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = px(if (short) 0 else if (snug) 2 else 8) })
+                // Tight for room, the past year keeps its figures and lets its line go
+                if (level >= 2) panel.figuresOnly()
+                addView(panel, LinearLayout.LayoutParams(-1, if (level >= 2) -2 else 0, if (level >= 2) 0f else 1f).apply { topMargin = px(if (short) 0 else if (snug) 2 else 8) })
                 loadPast()
             }
         }
@@ -745,18 +785,18 @@ class MainActivity : Activity() {
     private fun tipPanel(): View = column().apply {
         // The turned cover is short: the headings go and the answers move up under the subtotal,
         // so everything is in view at rest
-        val short = wide && !main
+        val short = wide && !main || level >= 2
         if (!short) addView(eyebrow("Subtotal"))
         fromValue = text("", 40f, Kit.INK, 350).apply {
             gravity = Gravity.END; maxLines = 1; contentDescription = "Subtotal"
             setAutoSizeTextTypeUniformWithConfiguration(20, if (short) 34 else 40, 1, TypedValue.COMPLEX_UNIT_SP)
         }
-        addView(fromValue, LinearLayout.LayoutParams(-1, px(if (short) 44 else 54)))
+        addView(fromValue, LinearLayout.LayoutParams(-1, px(if (level >= 3) 40 else if (short) 44 else 54)))
         val answers = column().apply { setPadding(0, px(if (short) 2 else 10), 0, 0) }
         tipOut = answers
         if (short) addView(answers)
         if (!short) addView(eyebrow("Tip"), LinearLayout.LayoutParams(-2, -2).apply { topMargin = px(8) })
-        addView(Choices(this@MainActivity, tipChoices.map { "$it%" }, tipChoices.indexOf(tipPercent).coerceAtLeast(0), wide && !main) { i -> tipPercent = tipChoices[i]; refreshTip() },
+        addView(Choices(this@MainActivity, tipChoices.map { "$it%" }, tipChoices.indexOf(tipPercent).coerceAtLeast(0), wide && !main, slim = level >= 3) { i -> tipPercent = tipChoices[i]; refreshTip() },
             LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(if (short) 8 else 6) - px(REACH_PAD); bottomMargin = -px(REACH_PAD) })
         addView(row().apply {
             gravity = Gravity.CENTER_VERTICAL
@@ -822,6 +862,12 @@ class MainActivity : Activity() {
             if (openSheet === s) { openSheet = null; host.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO }
         }) { built -> build(built) }
         openSheet = s
+        // The sheet rises from the very bottom of the window: with three-button navigation (a Flip 7,
+        // an S22 Ultra) its last lines sat under the buttons. Its panel ends above the navigation bar
+        (s.body.parent?.parent as? View)?.let { panel ->
+            val nav = window.decorView.rootWindowInsets?.getInsets(WindowInsets.Type.navigationBars())?.bottom ?: 0
+            panel.setPadding(panel.paddingLeft, panel.paddingTop, panel.paddingRight, nav)
+        }
         // TalkBack stays in the sheet: the calculator behind is hidden from it, and the shade over
         // it is named for what a tap there does
         host.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
@@ -944,8 +990,49 @@ class MainActivity : Activity() {
                 "\"origin\": [${o[0]}, ${o[1]}], \"view\": [${root.width}, ${root.height}], " +
                 "\"insets\": [${inset?.left ?: 0}, ${inset?.top ?: 0}, ${inset?.right ?: 0}, ${inset?.bottom ?: 0}], " +
                 "\"keyRow\": ${pad?.let { it.height / (if (mode == Mode.CALC) (if (main) SCI_ROWS else BASIC_ROWS).size else CONVERT_ROWS.size) } ?: 0}, \"parts\": {$boxes}}"
-            runCatching { java.io.File(filesDir, "layout.json").writeText(json) }
+            // Whole or not at all: the test may read it while a tighter redraw writes it again
+            runCatching {
+                val part = java.io.File(filesDir, "layout.json.part")
+                part.writeText(json.dropLast(1) + ", \"faults\": ${faults(root)}}")
+                part.renameTo(java.io.File(filesDir, "layout.json"))
+            }
         }
+    }
+
+    /**
+     * For the shapes test: everything on screen that doesn't fit. Words cut short or crowded
+     * (taller or wider than their view), parts that stick out of what holds them, and screens
+     * that would have to scroll when they're meant to fit. The tape scrolls by design and is left out.
+     */
+    private fun faults(root: View): String {
+        val out = mutableListOf<String>()
+        val r = android.graphics.Rect(); val pr = android.graphics.Rect()
+        fun name(v: View): String = ((v as? TextView)?.text?.toString()?.take(24) ?: v.contentDescription?.toString()?.take(24) ?: v.javaClass.simpleName).replace("\"", "'")
+        fun walk(v: View, inTape: Boolean) {
+            if (!v.isShown || v.alpha < 0.5f || v.width == 0 || v.height == 0) return
+            val tape = inTape || v === this.tape
+            if (v is TextView && !tape && v.text.isNotEmpty()) {
+                val l = v.layout
+                if (l != null) {
+                    val h = v.height - v.compoundPaddingTop - v.compoundPaddingBottom
+                    val w = v.width - v.compoundPaddingLeft - v.compoundPaddingRight
+                    val wide = (0 until l.lineCount).maxOf { l.getLineWidth(it) }
+                    if (l.height > h + 2) out += "cut (${l.height - h}px short): ${name(v)}"
+                    else if (wide > w + 2 && v.maxLines == 1) out += "too wide: ${name(v)}"
+                    else if (l.lineCount > 0 && l.getEllipsisCount(l.lineCount - 1) > 0) out += "ellipsised: ${name(v)}"
+                }
+            }
+            val parent = v.parent as? ViewGroup
+            if (!tape && parent != null && parent !is ScrollView && parent.clipChildren) {
+                if (v.left < -2 || v.top < -2 || v.right > parent.width + 2 || v.bottom > parent.height + 2) {
+                    if (v is TextView || v.isClickable || v is ViewGroup && v.childCount > 0) out += "outside its holder: ${name(v)}"
+                }
+            }
+            if (v is ScrollView && !tape && v.childCount > 0 && v.getChildAt(0).height > v.height + 2) out += "scrolls ${v.getChildAt(0).height - v.height}px: ${name(v.getChildAt(0))}"
+            if (v is ViewGroup) for (i in 0 until v.childCount) walk(v.getChildAt(i), tape)
+        }
+        walk(root, false)
+        return out.distinct().take(12).joinToString(", ", "[", "]") { "\"$it\"" }
     }
 
     companion object {

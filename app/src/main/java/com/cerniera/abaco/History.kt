@@ -20,9 +20,9 @@ object Quote {
 }
 
 /** How far back to look: the five Mechack asked for (19 Dec 2026). */
-enum class Period(val label: String, val words: String) {
-    DAY("Day", "Previous day"), WEEK("Week", "Past week"), MONTH("Month", "Past month"),
-    HALF("6 months", "Past 6 months"), YEAR("Year", "Past year");
+enum class Period(val label: String, val words: String, val code: String) {
+    DAY("Day", "Previous day", "1D"), WEEK("Week", "Past week", "1W"), MONTH("Month", "Past month", "1M"),
+    HALF("6 months", "Past 6 months", "6M"), YEAR("Year", "Past year", "1Y");
 
     fun before(d: LocalDate): LocalDate = when (this) {
         DAY -> d.minusDays(1); WEEK -> d.minusWeeks(1); MONTH -> d.minusMonths(1)

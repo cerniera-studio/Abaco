@@ -104,6 +104,8 @@ jobs:
           api-level: 33
           arch: x86_64
           target: google_apis
+          # A phone with an on-screen navigation bar, so three-button navigation can be tested
+          profile: pixel_6
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
           disable-animations: true
           script: bash tools/emulator_test.sh
