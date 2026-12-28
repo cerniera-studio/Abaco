@@ -14,7 +14,7 @@ PKG=com.cerniera.abaco
 
 adb shell settings put system accelerometer_rotation 0
 
-shape() { adb shell wm density "$2"; adb shell wm size "$1"; adb shell settings put system user_rotation "$3"; sleep 3; }
+shape() { adb shell wm density "$2"; adb shell wm size "$1"; adb shell settings put system user_rotation "$3"; adb shell wm user-rotation lock "$3" 2>/dev/null; sleep 3; }
 
 check() {
   # Let a turn or fold finish laying out, then read the layout as it stands
@@ -79,7 +79,7 @@ for s in "small-portrait 720x1280 320 0" "small-landscape 720x1280 320 1" "s22-p
       turned=$(adb shell run-as $PKG cat files/layout.json 2>/dev/null | python3 -c "import sys,json;print(int(json.load(sys.stdin)['rotation'] % 2))" 2>/dev/null)
       [ "$turned" = "$want" ] && break
       echo "rotation not applied (try $try), asking again"
-      adb shell settings put system user_rotation 0; sleep 1; adb shell settings put system user_rotation "$4"; sleep 3
+      adb shell settings put system user_rotation 0; sleep 1; adb shell settings put system user_rotation "$4"; adb shell wm user-rotation lock "$4" 2>/dev/null; sleep 3
       open_app $m
     done
     [ "$turned" = "$want" ] || echo "::error::$name: the screen never turned" | tee -a shapes.txt

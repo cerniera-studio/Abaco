@@ -66,11 +66,14 @@ class HistoryPanel(ctx: Context, private val from: String, private val to: Strin
                     override fun onMeasure(w: Int, h: Int) {
                         super.onMeasure(w, h)
                         val room = MeasureSpec.getSize(w) - paddingLeft - paddingRight
+                        fun over() = name.paint.measureText(name.text.toString()) + move.paint.measureText(move.text.toString()) + context.px(if (snug) 3 else 5) > room
                         var guard = 0
-                        while (name.measuredWidth + move.paint.measureText(move.text.toString()) + move.totalPaddingLeft + move.totalPaddingRight + context.px(if (snug) 3 else 5) > room && move.textSize > context.resources.displayMetrics.scaledDensity * 7f && guard++ < 12) {
+                        while (over() && move.textSize > context.resources.displayMetrics.scaledDensity * 8f && guard++ < 12) {
                             move.setTextSize(TypedValue.COMPLEX_UNIT_PX, move.textSize * 0.9f)
                             super.onMeasure(w, h)
                         }
+                        // Still too narrow: the period in the trader's shorthand (1D, 1W, 1M, 6M, 1Y)
+                        if (over() && name.text != p.code) { name.text = p.code; super.onMeasure(w, h) }
                     }
                 }.apply {
                     orientation = HORIZONTAL; gravity = Gravity.CENTER
