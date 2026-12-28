@@ -636,7 +636,7 @@ class MainActivity : Activity() {
         amount(fromButton, fromValue!!)
         rule = SlideRule(this@MainActivity) { v -> if (v.isFinite()) { cin = Entry.plain(BigDecimal(v).round(java.math.MathContext(12))); refreshConvert(fromRule = true) } }
         rule?.spoken = { "${fromValue?.contentDescription}, is ${toValue?.contentDescription}" }
-        addView(rule, LinearLayout.LayoutParams(-1, px(if (level >= 3) 56 else if (wide && !main) (if (snug) 62 else 78) else if (snug) 86 else 104)).apply { topMargin = px(if (short || level >= 3) 0 else 6); bottomMargin = px(if (short || level >= 3) 0 else 6) })
+        addView(rule, LinearLayout.LayoutParams(-1, px(if (level >= 4) 50 else if (level >= 3) 56 else if (wide && !main) (if (snug) 62 else 78) else if (snug) 86 else 104)).apply { topMargin = px(if (short || level >= 3) 0 else 6); bottomMargin = px(if (short || level >= 3) 0 else 6) })
         toValue = text("", 40f, Kit.INK, 450)
         val toButton = unitButton(toName.first, toName.second, "to")
         amount(toButton, toValue!!)
