@@ -67,7 +67,7 @@ class HistoryPanel(ctx: Context, private val from: String, private val to: Strin
                 addView(value, LayoutParams(-1, context.lineDp(22)))
             } else {
                 // Each line's height grows with the phone's text size, so nothing is cut
-                addView(name, LayoutParams(-1, context.lineDp(16))); addView(value, LayoutParams(-1, context.lineDp(20))); addView(move, LayoutParams(-1, context.lineDp(16)))
+                addView(name, LayoutParams(-1, context.lineDp(16))); addView(value, LayoutParams(-1, context.lineDp(20))); addView(move, LayoutParams(-1, -2))
             }
             value.setAutoSizeTextTypeUniformWithConfiguration(9, 15, 1, TypedValue.COMPLEX_UNIT_SP)
             if (!short) name.setAutoSizeTextTypeUniformWithConfiguration(9, 12, 1, TypedValue.COMPLEX_UNIT_SP) else { name.textSize = if (snug) 10f else 11.5f; move.textSize = if (snug) 10f else 11.5f }
@@ -101,6 +101,9 @@ class HistoryPanel(ctx: Context, private val from: String, private val to: Strin
         addView(row, LayoutParams(-1, -2))
         waiting()
     }
+
+    /** Only the figures: the line gives way where a phone is too short for both. */
+    fun figuresOnly() { line.visibility = GONE }
 
     fun waiting() { head.text = "Fetching the past year…"; head.setTextColor(Kit.MUTED); head.setOnClickListener(null); head.isClickable = false; head.minimumHeight = context.lineDp(18) }
 

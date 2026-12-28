@@ -61,11 +61,15 @@ adb shell am force-stop $PKG; adb shell am start -W -n $PKG/.MainActivity --es o
 
 for s in "small-portrait 720x1280 320 0" "small-landscape 720x1280 320 1" "s22-portrait 768x1646 320 0" "s22-landscape 768x1646 320 1" \
          "flip-portrait 768x1792 320 0" "flip-landscape 768x1792 320 1" "tall-portrait 824x1830 320 0" "tall-landscape 824x1830 320 1" \
-         "tablet-landscape 1920x1200 240 1" "tablet-portrait 1920x1200 240 0" "s22text-portrait 768x1646 320 0 1.3" "s22text-landscape 768x1646 320 1 1.3" \
+         "tablet-portrait 1920x1200 240 1" "tablet-landscape 1920x1200 240 0" "s22text-portrait 768x1646 320 0 1.3" "s22text-landscape 768x1646 320 1 1.3" \
          "cover-portrait 823x1920 320 0" "cover-landscape 823x1920 320 1" "main-portrait 1503x1568 280 0" "main-landscape 1503x1568 280 1"; do
   set -- $s
   name=$1
   adb shell settings put system font_scale "${5:-1.0}"
+  # Ordinary phones as most are set up: three-button navigation, a 48 dp bar at the foot (the S22 Ultra
+  # and the Flip 7 in his photos); the Fold's own shapes keep gestures, as his does
+  case $name in cover-*|main-*) nav=gestural ;; *) nav=threebutton ;; esac
+  adb shell cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.$nav 2>/dev/null || adb shell cmd overlay enable com.android.internal.systemui.navbar.$nav
   shape "$2" "$3" "$4"
   for m in calc convert currency tip; do
     open_app $m
@@ -86,5 +90,6 @@ done
 
 adb shell settings put system user_rotation 0
 adb shell settings put system font_scale 1.0
+adb shell cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.gestural 2>/dev/null
 adb shell wm size reset; adb shell wm density reset
 sleep 3
