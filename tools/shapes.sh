@@ -1,5 +1,9 @@
 #!/usr/bin/env bash
-# The four shapes of the phone, in both modes. The Fold's glass in dp: cover 411 x 960, main
+# Every kind of Android phone at its standard settings (28 Dec 2026: Abaco was cramped on an S22
+# Ultra and a Flip 7 though the Fold's shapes passed), then the Fold's own four shapes.
+# Phones in dp: small 360 x 640, S22 Ultra 384 x 823, Flip 7 384 x 896, tall 412 x 915; a
+# tablet 1280 x 800; the S22 again at the largest standard text (1.3). Each upright and turned.
+# The four shapes of the Fold, in both modes. The Fold's glass in dp: cover 411 x 960, main
 # 859 x 896. The emulator can't go past 1920 px, so densities are lowered to keep the dp.
 # Landscape is the same glass turned (user_rotation). In every shape the sum, its answer and the
 # keys (calculator), both values, the slide rule and the keys (Convert), or the subtotal, the
@@ -35,9 +39,10 @@ for k in need:
     l -= ox; r -= ox; t -= oy; b -= oy
     if l < 0 or t < 0 or r > vw or b > vh - ib + 1: bad.append(f"{k} at {[l, t, r, b]} leaves the view {vw}x{vh} (bottom bar {ib})")
     else: seen.append(k)
+for f in d.get("faults", []): bad.append(f)
 row_dp = d["keyRow"] / d["density"]
 if row_dp < 48: bad.append(f"key rows only {row_dp:.0f} dp tall")
-main = shape.startswith("main")
+main = shape.startswith("main") or shape.startswith("tablet")
 if d["main"] != main: bad.append(f"read as {'main' if d['main'] else 'cover'} screen")
 lay = ("main" if d["main"] else "cover") + (", two panes" if d["wide"] else ", one column")
 print(("::error::" if bad else "::notice::") + f"{name} ({lay}, key rows {row_dp:.0f} dp): " + ("; ".join(bad) if bad else ", ".join(seen) + f" in view {vw}x{vh}"))
@@ -54,9 +59,13 @@ open_app() {
 # Currency in the pair and at the size that used to collide
 adb shell am force-stop $PKG; adb shell am start -W -n $PKG/.MainActivity --es open convert --ei kind 0 --es pair GBP,JMD --es type C18000~ >/dev/null; sleep 5; adb shell input keyevent KEYCODE_HOME; sleep 2
 
-for s in "cover-portrait 823x1920 320 0" "cover-landscape 823x1920 320 1" "main-portrait 1503x1568 280 0" "main-landscape 1503x1568 280 1"; do
+for s in "small-portrait 720x1280 320 0" "small-landscape 720x1280 320 1" "s22-portrait 768x1646 320 0" "s22-landscape 768x1646 320 1" \
+         "flip-portrait 768x1792 320 0" "flip-landscape 768x1792 320 1" "tall-portrait 824x1830 320 0" "tall-landscape 824x1830 320 1" \
+         "tablet-landscape 1920x1200 240 1" "tablet-portrait 1920x1200 240 0" "s22text-portrait 768x1646 320 0 1.3" "s22text-landscape 768x1646 320 1 1.3" \
+         "cover-portrait 823x1920 320 0" "cover-landscape 823x1920 320 1" "main-portrait 1503x1568 280 0" "main-landscape 1503x1568 280 1"; do
   set -- $s
   name=$1
+  adb shell settings put system font_scale "${5:-1.0}"
   shape "$2" "$3" "$4"
   for m in calc convert currency tip; do
     open_app $m
@@ -76,5 +85,6 @@ for s in "cover-portrait 823x1920 320 0" "cover-landscape 823x1920 320 1" "main-
 done
 
 adb shell settings put system user_rotation 0
+adb shell settings put system font_scale 1.0
 adb shell wm size reset; adb shell wm density reset
 sleep 3

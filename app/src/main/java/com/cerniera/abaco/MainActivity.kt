@@ -944,8 +944,44 @@ class MainActivity : Activity() {
                 "\"origin\": [${o[0]}, ${o[1]}], \"view\": [${root.width}, ${root.height}], " +
                 "\"insets\": [${inset?.left ?: 0}, ${inset?.top ?: 0}, ${inset?.right ?: 0}, ${inset?.bottom ?: 0}], " +
                 "\"keyRow\": ${pad?.let { it.height / (if (mode == Mode.CALC) (if (main) SCI_ROWS else BASIC_ROWS).size else CONVERT_ROWS.size) } ?: 0}, \"parts\": {$boxes}}"
-            runCatching { java.io.File(filesDir, "layout.json").writeText(json) }
+            runCatching { java.io.File(filesDir, "layout.json").writeText(json.dropLast(1) + ", \"faults\": ${faults(root)}}") }
         }
+    }
+
+    /**
+     * For the shapes test: everything on screen that doesn't fit. Words cut short or crowded
+     * (taller or wider than their view), parts that stick out of what holds them, and screens
+     * that would have to scroll when they're meant to fit. The tape scrolls by design and is left out.
+     */
+    private fun faults(root: View): String {
+        val out = mutableListOf<String>()
+        val r = android.graphics.Rect(); val pr = android.graphics.Rect()
+        fun name(v: View): String = ((v as? TextView)?.text?.toString()?.take(24) ?: v.contentDescription?.toString()?.take(24) ?: v.javaClass.simpleName).replace("\"", "'")
+        fun walk(v: View, inTape: Boolean) {
+            if (!v.isShown || v.alpha < 0.5f || v.width == 0 || v.height == 0) return
+            val tape = inTape || v === this.tape
+            if (v is TextView && !tape && v.text.isNotEmpty()) {
+                val l = v.layout
+                if (l != null) {
+                    val h = v.height - v.compoundPaddingTop - v.compoundPaddingBottom
+                    val w = v.width - v.compoundPaddingLeft - v.compoundPaddingRight
+                    val wide = (0 until l.lineCount).maxOf { l.getLineWidth(it) }
+                    if (l.height > h + 2) out += "cut (${l.height - h}px short): ${name(v)}"
+                    else if (wide > w + 2 && v.maxLines == 1) out += "too wide: ${name(v)}"
+                    else if (l.lineCount > 0 && l.getEllipsisCount(l.lineCount - 1) > 0) out += "ellipsised: ${name(v)}"
+                }
+            }
+            val parent = v.parent as? ViewGroup
+            if (!tape && parent != null && parent !is ScrollView && parent.clipChildren) {
+                if (v.left < -2 || v.top < -2 || v.right > parent.width + 2 || v.bottom > parent.height + 2) {
+                    if (v is TextView || v.isClickable || v is ViewGroup && v.childCount > 0) out += "outside its holder: ${name(v)}"
+                }
+            }
+            if (v is ScrollView && !tape && v.childCount > 0 && v.getChildAt(0).height > v.height + 2) out += "scrolls ${v.getChildAt(0).height - v.height}px: ${name(v.getChildAt(0))}"
+            if (v is ViewGroup) for (i in 0 until v.childCount) walk(v.getChildAt(i), tape)
+        }
+        walk(root, false)
+        return out.distinct().take(12).joinToString(", ", "[", "]") { "\"$it\"" }
     }
 
     companion object {
