@@ -69,7 +69,8 @@ for s in "small-portrait 720x1280 320 0" "small-landscape 720x1280 320 1" "s22-p
   # Ordinary phones as most are set up: three-button navigation, a 48 dp bar at the foot (the S22 Ultra
   # and the Flip 7 in his photos); the Fold's own shapes keep gestures, as his does
   case $name in cover-*|main-*) nav=gestural ;; *) nav=threebutton ;; esac
-  adb shell cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.$nav 2>/dev/null || adb shell cmd overlay enable com.android.internal.systemui.navbar.$nav
+  adb shell cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.$nav || adb shell cmd overlay enable com.android.internal.systemui.navbar.$nav
+  echo "navigation: $nav ($(adb shell cmd overlay list | grep -E 'navbar\.(threebutton|gestural)' | tr -s ' ' | tr '\n' ' '))"
   shape "$2" "$3" "$4"
   for m in calc convert currency tip; do
     open_app $m

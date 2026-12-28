@@ -60,7 +60,19 @@ class HistoryPanel(ctx: Context, private val from: String, private val to: Strin
             listOf(name, value, move).forEach { v -> v.gravity = Gravity.CENTER; v.maxLines = 1; v.setLineSpacing(0f, 1f) }
             // The turned cover is short: the change sits beside the period, not beneath the rate
             if (short) {
-                addView(LinearLayout(context).apply {
+                // Period and change share a line, centred together; in a cell too narrow for both at
+                // full size (a small phone turned), the change steps down in size until it fits whole
+                addView(object : LinearLayout(context) {
+                    override fun onMeasure(w: Int, h: Int) {
+                        super.onMeasure(w, h)
+                        val room = MeasureSpec.getSize(w) - paddingLeft - paddingRight
+                        var guard = 0
+                        while (name.measuredWidth + move.measuredWidth + context.px(if (snug) 3 else 5) > room && move.textSize > context.resources.displayMetrics.scaledDensity * 7f && guard++ < 12) {
+                            move.setTextSize(TypedValue.COMPLEX_UNIT_PX, move.textSize * 0.9f)
+                            super.onMeasure(w, h)
+                        }
+                    }
+                }.apply {
                     orientation = HORIZONTAL; gravity = Gravity.CENTER
                     addView(name, LayoutParams(-2, -2)); addView(move, LayoutParams(-2, -2).apply { marginStart = context.px(if (snug) 3 else 5) })
                 }, LayoutParams(-1, -2))
