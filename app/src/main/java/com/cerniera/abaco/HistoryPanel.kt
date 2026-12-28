@@ -62,8 +62,8 @@ class HistoryPanel(ctx: Context, private val from: String, private val to: Strin
             if (short) {
                 addView(LinearLayout(context).apply {
                     orientation = HORIZONTAL; gravity = Gravity.CENTER
-                    addView(name, LayoutParams(-2, -1)); addView(move, LayoutParams(-2, -1).apply { marginStart = context.px(if (snug) 3 else 5) })
-                }, LayoutParams(-1, context.lineDp(18)))
+                    addView(name, LayoutParams(-2, -2)); addView(move, LayoutParams(-2, -2).apply { marginStart = context.px(if (snug) 3 else 5) })
+                }, LayoutParams(-1, -2))
                 addView(value, LayoutParams(-1, context.lineDp(22)))
             } else {
                 // Each line's height grows with the phone's text size, so nothing is cut

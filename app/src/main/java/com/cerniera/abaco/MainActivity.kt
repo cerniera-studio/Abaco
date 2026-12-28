@@ -618,7 +618,8 @@ class MainActivity : Activity() {
         // The turned cover is short: with the past year to fit as well, each currency and its amount share a line
         val short = wide && !main && kind == 0
         // On the upright cover too, where the converters now stand in two rows above
-        val shared = !main && kind == 0
+        // and on any phone short for room, every converter
+        val shared = !main && (kind == 0 || level >= 2)
         // A cover shorter than the Fold's (an S22 Ultra) gives up a little everywhere, so the past still fits
         val snug = !main && (level >= 1 || kind == 0 && resources.configuration.screenHeightDp < (if (wide) 400 else 860))
         fun amount(button: View, value: TextView) {
@@ -790,7 +791,7 @@ class MainActivity : Activity() {
             gravity = Gravity.END; maxLines = 1; contentDescription = "Subtotal"
             setAutoSizeTextTypeUniformWithConfiguration(20, if (short) 34 else 40, 1, TypedValue.COMPLEX_UNIT_SP)
         }
-        addView(fromValue, LinearLayout.LayoutParams(-1, px(if (short) 44 else 54)))
+        addView(fromValue, LinearLayout.LayoutParams(-1, px(if (level >= 3) 40 else if (short) 44 else 54)))
         val answers = column().apply { setPadding(0, px(if (short) 2 else 10), 0, 0) }
         tipOut = answers
         if (short) addView(answers)
