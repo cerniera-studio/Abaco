@@ -14,7 +14,8 @@ PKG=com.cerniera.abaco
 
 adb shell settings put system accelerometer_rotation 0
 
-shape() { adb shell wm density "$2"; adb shell wm size "$1"; adb shell wm user-rotation lock "$3"; sleep 3; }
+turn() { adb shell settings put system accelerometer_rotation 0; adb shell settings put system user_rotation "$1"; adb shell wm user-rotation lock "$1"; }
+shape() { adb shell wm density "$2"; adb shell wm size "$1"; turn "$3"; sleep 3; }
 
 check() {
   # Let a turn or fold finish laying out, then read the layout as it stands
@@ -79,14 +80,14 @@ for s in "small-portrait 720x1280 320 0" "small-landscape 720x1280 320 1" "s22-p
     # (The rotation number alone misread a few times on the Pixel 6 profile.) A failed read is read
     # again before the screen is asked to turn again
     natural=$(echo "$2" | awk -Fx '{print ($1 > $2) ? 1 : 0}')
-    for try in 1 2 3; do
+    for try in 1 2 3 4 5; do
       for r in 1 2 3; do
         turned=$(adb shell run-as $PKG cat files/layout.json 2>/dev/null | python3 -c "import sys,json;v=json.load(sys.stdin)['view'];print(int((v[0] > v[1]) != bool($natural)))" 2>/dev/null)
         [ -n "$turned" ] && break; sleep 2
       done
       [ "$turned" = "$want" ] && break
       echo "rotation not applied (try $try), asking again"
-      adb shell wm user-rotation lock 0; sleep 1; adb shell wm user-rotation lock "$4"; sleep 3
+      turn 0; sleep 2; turn "$4"; sleep 4
       open_app $m
     done
     [ "$turned" = "$want" ] || echo "::error::$name: the screen never turned" | tee -a shapes.txt
