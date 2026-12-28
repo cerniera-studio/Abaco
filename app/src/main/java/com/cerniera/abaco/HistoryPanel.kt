@@ -103,7 +103,8 @@ class HistoryPanel(ctx: Context, private val from: String, private val to: Strin
     }
 
     /** Only the figures: the line gives way where a phone is too short for both. */
-    fun figuresOnly() { line.visibility = GONE }
+    private var figures = false
+    fun figuresOnly() { figures = true; line.visibility = GONE }
 
     fun waiting() { head.text = "Fetching the past year…"; head.setTextColor(Kit.MUTED); head.setOnClickListener(null); head.isClickable = false; head.minimumHeight = context.lineDp(18) }
 
@@ -120,6 +121,8 @@ class HistoryPanel(ctx: Context, private val from: String, private val to: Strin
         series = s
         per = s.latest?.let { Quote.per(it.value) } ?: 1L
         head.setOnClickListener(null); head.isClickable = false; head.minimumHeight = context.lineDp(18)
+        // Figures alone: once they're in, the heading's low and high give way too (the figures say it)
+        if (figures) head.visibility = GONE
         cells.forEach { c ->
             val a = s.start(c.p)
             c.value.text = a?.let { quoted(it.value) } ?: "—"

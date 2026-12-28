@@ -70,7 +70,8 @@ class Keypad(ctx: Context, private val rows: List<List<String>>, private val pre
 
     override fun onMeasure(wSpec: Int, hSpec: Int) {
         val w = MeasureSpec.getSize(wSpec)
-        val want = (w.toFloat() / cols * aspect * rows.size).toInt()
+        // Never a row under 48 dp, however wide and short the window (Fitts: a key is a full target)
+        val want = maxOf((w.toFloat() / cols * aspect * rows.size).toInt(), context.px(48) * rows.size)
         val h = when (MeasureSpec.getMode(hSpec)) {
             MeasureSpec.EXACTLY -> MeasureSpec.getSize(hSpec)
             MeasureSpec.AT_MOST -> min(want, MeasureSpec.getSize(hSpec))
