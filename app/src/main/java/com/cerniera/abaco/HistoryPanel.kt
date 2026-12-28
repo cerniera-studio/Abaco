@@ -67,7 +67,7 @@ class HistoryPanel(ctx: Context, private val from: String, private val to: Strin
                         super.onMeasure(w, h)
                         val room = MeasureSpec.getSize(w) - paddingLeft - paddingRight
                         var guard = 0
-                        while (name.measuredWidth + move.measuredWidth + context.px(if (snug) 3 else 5) > room && move.textSize > context.resources.displayMetrics.scaledDensity * 7f && guard++ < 12) {
+                        while (name.measuredWidth + move.paint.measureText(move.text.toString()) + move.totalPaddingLeft + move.totalPaddingRight + context.px(if (snug) 3 else 5) > room && move.textSize > context.resources.displayMetrics.scaledDensity * 7f && guard++ < 12) {
                             move.setTextSize(TypedValue.COMPLEX_UNIT_PX, move.textSize * 0.9f)
                             super.onMeasure(w, h)
                         }
