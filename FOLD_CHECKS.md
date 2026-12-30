@@ -49,6 +49,6 @@ Things the emulator can't show, checked by hand on the Galaxy Z Fold 8 Ultra. Of
 - [x] 1 ÷ 3 =, then × 3 = gives 1
 - [x] Share and Clear sit in a slightly taller head; tapping the top line of the history uses that line, never Clear
 - [x] A quick press where Clear hides (before it shows) never clears the history
-- [ ] Settings, Privacy: Privacy policy opens the policy page in the browser
-- [ ] Phone's font size at its largest: the head, the converter pills, the past-year panel and the currency search all fit, nothing cut (cover and main screen, both ways round)
-- [ ] Tip: ± and ⇅ do nothing (a refusing tick), so the bill can't go below nothing
+- [x] Settings, Privacy: Privacy policy opens the policy page in the browser
+- [x] Phone's font size at its largest: the head, the converter pills, the past-year panel and the currency search all fit, nothing cut (cover and main screen, both ways round)
+- [x] Tip: ± and ⇅ do nothing (a refusing tick), so the bill can't go below nothing
